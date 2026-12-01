@@ -64,6 +64,7 @@ Kaldığımız yer ve sıradaki işler. Yeni oturumda önce bunu oku.
 - 1.1 (30) 27 Kasım 21:35Z'de incelemeye gönderildi: WAITING_FOR_REVIEW, manuel yayın. Kalan: AdMob hesabının yeniden incelenmesi (kullanıcı); 1.1 yayınlanınca AdMob > Check for updates (app-ads.txt).
 - 30 Kasım: 1.1 onaylandı ve yayınlandı (READY_FOR_SALE, release request API ile). AdMob iOS > Verify app > Check for updates basıldı; mağaza sayfası henüz 1.0 ve pazarlama URL'si göstermiyor, doğrulama mağaza güncellenince (en çok ~24 sa) tekrar denenmeli. app-ads.txt satırı AdMob'un istediğiyle birebir aynı. Hesap kartı: "Your account isn't approved yet" (inceleme sürüyor).
 - 1 Aralık 10:17: mağaza web sayfası 1.1 ve https://ertugrulerzin.github.io gösteriyor; iTunes lookup API hâlâ 1.0, sellerUrl yok (AdMob büyük ihtimalle bunu okuyor). Check for updates tekrar basıldı: hâlâ "We couldn't verify". Hesap kartı aynı. Aynı gün 16:43'te tekrar denenecek.
+- 1 Aralık 16:43: lookup API artık 1.1 ve sellerUrl https://ertugrulerzin.github.io gösteriyor (TR ve US). Check for updates basıldı; sayfa hâlâ "We couldn't verify", liste "Verify app to lift limit". AdMob taraması eşzamansız; 2 Aralık 10:23'te tekrar bakılacak.
 
 ## 26 Kasım 2026 — AdMob reddi
 - AdMob hesabı (pub-3117486801133085) 25 Kasım'da e-postayla reddedildi: "program kriterlerine uygun değil", gerekçe yok. Panelde iki uygulama "Add store" bekliyor; büyük olasılıkla yayında uygulama olmadığı için.
