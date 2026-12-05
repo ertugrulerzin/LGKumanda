@@ -799,8 +799,7 @@ extension TVClient {
                   TVItem(id: "HDMI_3", title: "TVP", detail: "HDMI 3")]
         channels = [("1", "Haber"), ("2", "Belgesel"), ("3", "Spor"), ("4", "Çocuk"), ("5", "Müzik"), ("6", "Sinema")]
             .map { TVItem(id: "ch\($0.0)", title: $0.1, detail: $0.0) }
-        // The TV shows the box's input, so the box tab opens without switching inputs.
-        foregroundAppID = "com.webos.app.hdmi3"
+        foregroundAppID = "com.webos.app.livetv"
         libraryReady = true
     }
 }

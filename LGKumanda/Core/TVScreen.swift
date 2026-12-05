@@ -37,6 +37,8 @@ enum WebSession {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.customUserAgent = BrowserAddress.webOSUserAgent
         view.isUserInteractionEnabled = false
+        // The TV only shows; VoiceOver and touches stay with the phone's copy of the page.
+        view.accessibilityElementsHidden = true
         view.pageZoom = 1.25
         view.navigationDelegate = guardian
         view.uiDelegate = guardian
