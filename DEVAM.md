@@ -92,3 +92,12 @@ Kaldığımız yer ve sıradaki işler. Yeni oturumda önce bunu oku.
   EN "Kumanda – TV Remote Control" / "For smart TVs and TV boxes". Açıklama ve anahtar kelimeler aynı.
 - Aynı derleme (24) 20 Kasım 14:28Z'de yeniden gönderildi: WAITING_FOR_REVIEW.
 - 1.1 için de ad/alt başlıkta webOS/Android kullanılmamalı.
+
+## 5 Aralık 2026 — 1.2 hazırlığı (AirPlay web ekranı, IP kurtarma)
+- iOS: AirPlay Ekran Yansıtma'da telefonda açılan sayfa TV'de tam ekran (TVScreen); kaydırma, adres değişimi ve video TV'ye gider. Simülatörün harici ekranında uçtan uca doğrulandı; gerçek TV'de henüz denenmedi.
+- IP kurtarma: SSDP ile hızlı arama, kapalı/uyanan TV'yi yeni adreste bulma, UUID'siz kayıtlarda pin + MAC. iOS ve Flutter (Android/masaüstü).
+- Masaüstü: AdMob yok; banner yerinde App Store tanıtımı (+ KUMANDA_SUPPORT_URL varsa "Destek ol").
+- 1.2 (31) yüklendi, ASC'de 1.2 sürümü (b515f2b6-…) PREPARE_FOR_SUBMISSION, derleme bağlı, Yenilikler (tr, en) LG'siz.
+- Mağaza görselleri: 6 adet 6,9" (tr, en-US), LG logolu TV çerçevesi yalnızca görsellerde; açıklamalarda LG yok. Tanıtım videosu 24 sn (886x1920, piksel oranı 1:1 olmalı; ilk yükleme SAR yüzünden ASSET_FAILED oldu). Üretim: scripts/store-shots.sh, store-art.swift, store-video.sh; yükleme: scripts/asc-media.mjs.
+- Risk: LG görselleri 5.2.1 reddine yol açabilir; kullanıcı "red gelirse değiştiririz" dedi.
+- Kalan: kullanıcı TestFlight 31'i gerçek TV ile denesin, onay verince incelemeye gönder.

@@ -41,7 +41,7 @@ ls -la "$OUT"
 PO=$(cat "$OUT/phone-$LANG_CODE.offset"); TO=$(cat "$OUT/tv-$LANG_CODE.offset")
 ffmpeg -loglevel error -y -i "$OUT/phone-$LANG_CODE.mov" -i "$OUT/tv-$LANG_CODE.mov" \
   -loop 1 -t 24 -i "$OUT/template-$LANG_CODE.png" -f lavfi -t 24 -i "anullsrc=r=44100:cl=stereo" \
-  -filter_complex "color=black:s=1320x2868:r=30:d=24[bg];[1:v]trim=start=$TO:duration=24,setpts=PTS-STARTPTS,fps=30,scale=1160:653,setsar=1[tv];[0:v]trim=start=$PO:duration=24,setpts=PTS-STARTPTS,fps=30,scale=690:1500,setsar=1[ph];[bg][tv]overlay=80:578:eof_action=repeat[a];[a][ph]overlay=315:1384:eof_action=repeat[b];[b][2:v]overlay=0:0,scale=886:1925,crop=886:1920:0:0,format=yuv420p[v]" \
+  -filter_complex "color=black:s=1320x2868:r=30:d=24[bg];[1:v]trim=start=$TO:duration=24,setpts=PTS-STARTPTS,fps=30,scale=1160:653,setsar=1[tv];[0:v]trim=start=$PO:duration=24,setpts=PTS-STARTPTS,fps=30,scale=690:1500,setsar=1[ph];[bg][tv]overlay=80:578:eof_action=repeat[a];[a][ph]overlay=315:1384:eof_action=repeat[b];[b][2:v]overlay=0:0,scale=886:1925,crop=886:1920:0:0,setsar=1,format=yuv420p[v]" \
   -map "[v]" -map 3:a -t 24 -c:v libx264 -profile:v high -level 4.0 -b:v 10M -maxrate 12M -bufsize 20M -r 30 \
   -c:a aac -b:a 256k -ar 44100 -movflags +faststart "$OUT/preview-$LANG_CODE.mp4"
 echo "$OUT/preview-$LANG_CODE.mp4"
