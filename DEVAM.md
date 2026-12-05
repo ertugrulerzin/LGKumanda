@@ -66,6 +66,7 @@ Kaldığımız yer ve sıradaki işler. Yeni oturumda önce bunu oku.
 - 1 Aralık 10:17: mağaza web sayfası 1.1 ve https://ertugrulerzin.github.io gösteriyor; iTunes lookup API hâlâ 1.0, sellerUrl yok (AdMob büyük ihtimalle bunu okuyor). Check for updates tekrar basıldı: hâlâ "We couldn't verify". Hesap kartı aynı. Aynı gün 16:43'te tekrar denenecek.
 - 1 Aralık 16:43: lookup API artık 1.1 ve sellerUrl https://ertugrulerzin.github.io gösteriyor (TR ve US). Check for updates basıldı; sayfa hâlâ "We couldn't verify", liste "Verify app to lift limit". AdMob taraması eşzamansız; 2 Aralık 10:23'te tekrar bakılacak.
 - 2 Aralık 10:23: liste hâlâ "Requires review / Verify app to lift limit"; Check for updates tekrar basıldı. app-ads.txt 200 text/plain, satır doğru; lookup API 1.1 + sellerUrl doğru. Hesap kartı aynı. Bizden yapılacak bir şey kalmadı; AdMob taraması günler sürebilir, otomatik deneme kurulmadı. Birkaç gün sonra liste elle kontrol edilecek.
+- 5 Aralık: AdMob hesabı onaylandı, kimlik doğrulandı. iOS uygulaması "Ready / Ad serving enabled"; reklam geliri başladı (dün TRY1,00, bu ay TRY1,37). Kalan: 10 $'a ulaşınca ödeme yöntemi; isteğe bağlı vergi bilgisi. Android AdMob uygulaması Play'de olmadığı için "Requires review / Add store".
 
 ## 26 Kasım 2026 — AdMob reddi
 - AdMob hesabı (pub-3117486801133085) 25 Kasım'da e-postayla reddedildi: "program kriterlerine uygun değil", gerekçe yok. Panelde iki uygulama "Add store" bekliyor; büyük olasılıkla yayında uygulama olmadığı için.
