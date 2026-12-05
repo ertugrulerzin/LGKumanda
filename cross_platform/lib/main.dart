@@ -7,6 +7,7 @@ import 'core/ads.dart';
 import 'core/android_tv/box_client.dart';
 import 'core/storage.dart';
 import 'core/tv_client.dart';
+import 'core/tv_screen.dart';
 import 'ui/shell.dart';
 
 Future<void> main() async {
@@ -24,6 +25,7 @@ Future<void> main() async {
   client.keyRouter = (name) => box.route(name, client.foreground);
   runApp(RemoteApp(client: client));
   Ads.shared.start();
+  unawaited(TVScreen.shared.start());
   if (client.selected != null) unawaited(client.connect(client.selected!));
 }
 

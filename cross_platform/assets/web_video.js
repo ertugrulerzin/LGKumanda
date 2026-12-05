@@ -35,8 +35,22 @@
         var v = e.target;
         if (!v || !v.pause) return;
         scan();
+        var src = v.currentSrc || v.src || '';
         v.pause(); v.muted = true;
-        try { window.flutter_inappwebview.callHandler('tvMedia'); } catch (_) {}
+        try { window.flutter_inappwebview.callHandler('tvMedia', {url: src, mime: v.getAttribute('type') || '', title: v.getAttribute('aria-label') || v.title || document.title}); } catch (_) {}
       }, true);
+      if (window === window.top) {
+        var scrollPending = false;
+        window.addEventListener('scroll', function () {
+          if (scrollPending) return;
+          scrollPending = true;
+          setTimeout(function () {
+            scrollPending = false;
+            var e = document.scrollingElement || document.documentElement;
+            var max = Math.max(0, e.scrollHeight - window.innerHeight);
+            try { window.flutter_inappwebview.callHandler('pageScroll', {r: max > 0 ? window.scrollY / max : 0, y: window.scrollY}); } catch (_) {}
+          }, 120);
+        }, {passive: true});
+      }
       scan();
     })();

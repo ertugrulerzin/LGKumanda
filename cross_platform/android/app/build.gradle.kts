@@ -71,3 +71,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // The second-screen web view injects its script before page scripts run.
+    implementation("androidx.webkit:webkit:1.14.0")
+}

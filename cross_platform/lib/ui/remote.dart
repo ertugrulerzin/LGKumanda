@@ -5,6 +5,7 @@ import '../core/android_tv/box_client.dart';
 import '../core/protocol.dart';
 import '../core/storage.dart';
 import '../core/tv_client.dart';
+import '../core/tv_screen.dart';
 import 'box_setup.dart';
 import 'browser.dart';
 import 'devices.dart';
@@ -535,17 +536,25 @@ class TVRemotePage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 20),
-              OutlinedButton.icon(
-                onPressed: client.connected
-                    ? () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => BrowserPage(client: client),
-                        ),
-                      )
-                    : null,
-                icon: const Icon(Icons.language),
-                label: const Text('TV’de web sayfası aç'),
+              ListenableBuilder(
+                listenable: TVScreen.shared,
+                builder: (context, _) => OutlinedButton.icon(
+                  key: const ValueKey('openBrowser'),
+                  onPressed: client.connected || TVScreen.shared.showing
+                      ? () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => BrowserPage(client: client),
+                          ),
+                        )
+                      : null,
+                  icon: Icon(
+                    TVScreen.shared.showing
+                        ? Icons.connected_tv
+                        : Icons.language,
+                  ),
+                  label: const Text('TV’de web sayfası aç'),
+                ),
               ),
               const SizedBox(height: 16),
               ExpansionTile(

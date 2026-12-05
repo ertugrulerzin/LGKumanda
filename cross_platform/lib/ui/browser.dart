@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../core/protocol.dart';
+import '../core/tv_screen.dart';
 import '../core/web_video.dart';
 import '../core/tv_client.dart';
 import 'keyboard.dart';
@@ -29,10 +30,46 @@ class _BrowserPageState extends State<BrowserPage> {
   bool videoSheetOpen = false;
   Timer? mirrorTimer;
   Directory? temporaryData;
+  final screen = TVScreen.shared;
+  bool wasShowing = false;
+  double? lastScrollY;
+  double scrollRemainder = 0;
+  static const pixelsPerScrollStep = 100.0;
   @override
   void initState() {
     super.initState();
     if (Platform.isWindows) unawaited(_prepareWindows());
+    wasShowing = screen.showing;
+    screen.addListener(_screenChanged);
+    unawaited(screen.start());
+  }
+
+  /// A second screen that appears while a page is open picks the page up.
+  void _screenChanged() {
+    final showing = screen.showing;
+    if (showing == wasShowing) return;
+    wasShowing = showing;
+    if (showing && lastSent != null) {
+      unawaited(screen.show(Uri.parse(lastSent!)));
+    }
+  }
+
+  /// Without a second screen the TV browser scrolls along, one wheel step per 100 px.
+  void followScroll(double y) {
+    final last = lastScrollY;
+    lastScrollY = y;
+    if (last == null || !widget.client.pointerReady) return;
+    final steps = scrollSteps(y - last);
+    for (var i = 0; i < steps.abs().clamp(0, 12); i++) {
+      widget.client.pointer('type:scroll\ndx:0\ndy:${steps > 0 ? 1 : -1}\n\n');
+    }
+  }
+
+  int scrollSteps(double moved) {
+    scrollRemainder += moved;
+    final steps = (scrollRemainder / pixelsPerScrollStep).truncate();
+    scrollRemainder -= steps * pixelsPerScrollStep;
+    return steps;
   }
 
   Future<void> showVideos() async {
@@ -62,6 +99,14 @@ class _BrowserPageState extends State<BrowserPage> {
                     subtitle: Text('${video.url.host} · ${video.mime}'),
                     trailing: const Icon(Icons.play_circle_outline),
                     onTap: () async {
+                      if (screen.showing) {
+                        Navigator.pop(context);
+                        await screen.play(
+                          video,
+                          page: lastSent == null ? null : Uri.parse(lastSent!),
+                        );
+                        return;
+                      }
                       try {
                         await widget.client.request(
                           'media.viewer/open',
@@ -123,6 +168,8 @@ class _BrowserPageState extends State<BrowserPage> {
   void dispose() {
     address.dispose();
     mirrorTimer?.cancel();
+    screen.removeListener(_screenChanged);
+    if (screen.showing) unawaited(screen.close());
     // WebView2 owns this temporary directory until its native view has closed.
     if (environment != null) unawaited(environment!.dispose());
     super.dispose();
@@ -136,7 +183,11 @@ class _BrowserPageState extends State<BrowserPage> {
     });
     try {
       final target = browserTarget(address.text);
-      await widget.client.openBrowser(target);
+      if (screen.showing) {
+        await screen.show(target);
+      } else {
+        await widget.client.openBrowser(target);
+      }
       if (!mounted) return;
       lastSent = target.toString();
       if (controller != null) {
@@ -164,9 +215,15 @@ class _BrowserPageState extends State<BrowserPage> {
       return;
     }
     mirrorTimer?.cancel();
+    lastScrollY = null;
+    scrollRemainder = 0;
     mirrorTimer = Timer(const Duration(milliseconds: 250), () async {
       try {
-        await widget.client.openBrowser(Uri.parse(url.toString()));
+        if (screen.showing) {
+          await screen.show(Uri.parse(url.toString()));
+        } else {
+          await widget.client.openBrowser(Uri.parse(url.toString()));
+        }
         if (mounted) {
           setState(() {
             lastSent = url.toString();
@@ -228,7 +285,7 @@ class _BrowserPageState extends State<BrowserPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.client,
+    animation: Listenable.merge([widget.client, screen]),
     builder: (context, _) => Scaffold(
       appBar: AppBar(
         title: const Text('TV’de web'),
@@ -264,7 +321,9 @@ class _BrowserPageState extends State<BrowserPage> {
                       const SizedBox(width: 8),
                       IconButton.filled(
                         tooltip: 'TV’de aç',
-                        onPressed: sending || !widget.client.connected
+                        onPressed:
+                            sending ||
+                                !(widget.client.connected || screen.showing)
                             ? null
                             : open,
                         icon: sending
@@ -278,6 +337,18 @@ class _BrowserPageState extends State<BrowserPage> {
                       ),
                     ],
                   ),
+                  if (screen.display != null)
+                    SwitchListTile(
+                      key: const ValueKey('tvScreenSwitch'),
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.connected_tv),
+                      title: Text('Sayfayı TV ekranında göster'),
+                      subtitle: Text(
+                        '${screen.display} ikinci ekran olarak bağlı. Burada açtığın sayfa ve videolar orada görünür.',
+                      ),
+                      value: screen.enabled,
+                      onChanged: screen.setEnabled,
+                    ),
                   if (failure != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -306,7 +377,15 @@ class _BrowserPageState extends State<BrowserPage> {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'Video oynatma ve güvenlik doğrulamaları için TV’de dokunmatik panelini kullan. Videonun çalışması sitenin TV tarayıcısıyla uyumuna bağlıdır. AirPlay kullanılmaz.',
+                      'Video oynatma ve güvenlik doğrulamaları için TV’de dokunmatik panelini kullan. Videonun çalışması sitenin TV tarayıcısıyla uyumuna bağlıdır.',
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      Platform.isMacOS
+                          ? 'TV’yi AirPlay ile ayrı ekran olarak bağlarsan (Denetim Merkezi → Ekran Yansıtma → TV, “Ayrı ekran olarak kullan”) sayfa TV’de tam ekran açılır; videolar TV’de oynar ve buradan yönetilir.'
+                          : Platform.isAndroid
+                          ? 'Telefonu TV’ye kablosuz ekran olarak bağlarsan (Ekran paylaşımı / Smart View / Yayınla) sayfa TV’de tam ekran açılır; videolar TV’de oynar ve buradan yönetilir.'
+                          : 'Ekran yansıtma kullanılmaz; sayfa TV’nin kendi tarayıcısında açılır.',
                     ),
                     const Divider(height: 32),
                     SwitchListTile(
@@ -371,9 +450,36 @@ class _BrowserPageState extends State<BrowserPage> {
                             },
                           );
                           c.addJavaScriptHandler(
+                            handlerName: 'pageScroll',
+                            callback: (args) {
+                              final value = args.isEmpty ? null : args.first;
+                              if (value is! Map) return null;
+                              final r = (value['r'] as num?)?.toDouble();
+                              final y = (value['y'] as num?)?.toDouble();
+                              if (screen.showing && r != null) {
+                                unawaited(screen.scroll(r));
+                              } else if (!screen.showing && y != null) {
+                                followScroll(y);
+                              }
+                              return null;
+                            },
+                          );
+                          c.addJavaScriptHandler(
                             handlerName: 'tvMedia',
-                            callback: (_) {
-                              if (!videoSheetOpen) {
+                            callback: (args) {
+                              if (screen.showing) {
+                                final pressed = args.isEmpty
+                                    ? null
+                                    : WebVideo.parse(args.first);
+                                unawaited(
+                                  screen.play(
+                                    TVScreen.pick(pressed, videos.values),
+                                    page: lastSent == null
+                                        ? null
+                                        : Uri.parse(lastSent!),
+                                  ),
+                                );
+                              } else if (!videoSheetOpen) {
                                 unawaited(
                                   videos.isEmpty ? touchPad() : showVideos(),
                                 );
@@ -407,56 +513,148 @@ class _BrowserPageState extends State<BrowserPage> {
                         },
                       ),
               ),
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Wrap(
-                  spacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    IconButton(
-                      tooltip: 'Bu cihazda geri',
-                      onPressed: () => controller?.goBack(),
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    IconButton(
-                      tooltip: 'Bu cihazda ileri',
-                      onPressed: () => controller?.goForward(),
-                      icon: const Icon(Icons.arrow_forward),
-                    ),
-                    IconButton(
-                      tooltip: 'TV sayfasını yukarı kaydır',
-                      onPressed: widget.client.pointerReady
-                          ? () =>
-                                widget.client.run(() => widget.client.key('UP'))
-                          : null,
-                      icon: const Icon(Icons.keyboard_arrow_up),
-                    ),
-                    IconButton(
-                      tooltip: 'TV sayfasını aşağı kaydır',
-                      onPressed: widget.client.pointerReady
-                          ? () => widget.client.run(
-                              () => widget.client.key('DOWN'),
-                            )
-                          : null,
-                      icon: const Icon(Icons.keyboard_arrow_down),
-                    ),
-                    TextButton.icon(
-                      onPressed: showVideos,
-                      icon: const Icon(Icons.video_library_outlined),
-                      label: Text('Videolar (${videos.length})'),
-                    ),
-                    TextButton.icon(
-                      onPressed: widget.client.pointerReady ? touchPad : null,
-                      icon: const Icon(Icons.mouse_outlined),
-                      label: const Text('TV’de dokunmatik'),
-                    ),
-                  ],
+              if (screen.showing && screen.video != null)
+                TVScreenVideoBar(screen: screen)
+              else
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Wrap(
+                    spacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: 'Bu cihazda geri',
+                        onPressed: () => controller?.goBack(),
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                      IconButton(
+                        tooltip: 'Bu cihazda ileri',
+                        onPressed: () => controller?.goForward(),
+                        icon: const Icon(Icons.arrow_forward),
+                      ),
+                      if (!screen.showing) ...[
+                        IconButton(
+                          tooltip: 'TV sayfasını yukarı kaydır',
+                          onPressed: widget.client.pointerReady
+                              ? () => widget.client.run(
+                                  () => widget.client.key('UP'),
+                                )
+                              : null,
+                          icon: const Icon(Icons.keyboard_arrow_up),
+                        ),
+                        IconButton(
+                          tooltip: 'TV sayfasını aşağı kaydır',
+                          onPressed: widget.client.pointerReady
+                              ? () => widget.client.run(
+                                  () => widget.client.key('DOWN'),
+                                )
+                              : null,
+                          icon: const Icon(Icons.keyboard_arrow_down),
+                        ),
+                      ],
+                      TextButton.icon(
+                        onPressed: showVideos,
+                        icon: const Icon(Icons.video_library_outlined),
+                        label: Text('Videolar (${videos.length})'),
+                      ),
+                      if (!screen.showing)
+                        TextButton.icon(
+                          onPressed: widget.client.pointerReady
+                              ? touchPad
+                              : null,
+                          icon: const Icon(Icons.mouse_outlined),
+                          label: const Text('TV’de dokunmatik'),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ],
         ),
       ),
     ),
   );
+}
+
+/// Controls for the video playing on the TV screen.
+class TVScreenVideoBar extends StatelessWidget {
+  const TVScreenVideoBar({super.key, required this.screen});
+  final TVScreen screen;
+
+  static String time(double seconds) {
+    final s = seconds.isFinite ? seconds.floor() : 0;
+    final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
+    final mm = h > 0 ? m.toString().padLeft(2, '0') : '$m';
+    return '${h > 0 ? '$h:' : ''}$mm:${sec.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final video = screen.video!;
+    final live = video.duration <= 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (video.failed)
+            Text(
+              'TV bu videoyu oynatamadı. Sayfadaki oynatıcıyı denemek için kapatıp videoya yeniden dokun.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            )
+          else
+            Row(
+              children:
+                  [
+                      Text(time(video.position)),
+                      Expanded(
+                        child: LinearProgressIndicator(
+                          value: live
+                              ? null
+                              : (video.position / video.duration).clamp(
+                                  0.0,
+                                  1.0,
+                                ),
+                        ),
+                      ),
+                      Text(
+                        live
+                            ? (video.inPage ? 'Sayfada' : 'Canlı')
+                            : time(video.duration),
+                      ),
+                    ].expand((w) => [w, const SizedBox(width: 8)]).toList()
+                    ..removeLast(),
+            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: '10 sn geri',
+                onPressed: () => screen.seek(-10),
+                icon: const Icon(Icons.replay_10),
+              ),
+              IconButton.filled(
+                key: const ValueKey('tvVideoToggle'),
+                tooltip: video.playing ? 'Duraklat' : 'Oynat',
+                onPressed: screen.toggle,
+                icon: Icon(video.playing ? Icons.pause : Icons.play_arrow),
+              ),
+              IconButton(
+                tooltip: '10 sn ileri',
+                onPressed: () => screen.seek(10),
+                icon: const Icon(Icons.forward_10),
+              ),
+              const SizedBox(width: 16),
+              TextButton.icon(
+                key: const ValueKey('tvVideoClose'),
+                onPressed: screen.stopVideo,
+                icon: const Icon(Icons.close),
+                label: const Text('Sayfaya dön'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

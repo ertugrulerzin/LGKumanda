@@ -9,6 +9,7 @@ import 'package:lg_kumanda/main.dart';
 import 'package:lg_kumanda/ui/box_remote.dart';
 import 'package:lg_kumanda/core/protocol.dart';
 import 'package:lg_kumanda/core/tv_client.dart';
+import 'package:flutter/services.dart';
 
 import '../test/helpers.dart';
 import '../test/box_helpers.dart';
@@ -24,6 +25,10 @@ Future<void> main() async {
     storage: storage,
     openSocket: server.open,
     ensureNetworkAccess: () async {},
+  );
+  client.webFocusScript = await rootBundle.loadString('assets/web_focus.js');
+  client.videoDiscoveryScript = await rootBundle.loadString(
+    'assets/web_video.js',
   );
   await storage.write(
     'androidTVBoxes',

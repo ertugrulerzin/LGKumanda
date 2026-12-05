@@ -101,7 +101,8 @@ class HousePromo extends StatelessWidget {
 
   /// Set with --dart-define=KUMANDA_SUPPORT_URL=https://... to show "Destek ol".
   static const _support = String.fromEnvironment('KUMANDA_SUPPORT_URL');
-  static Uri? get support => _support.startsWith('https://') ? Uri.parse(_support) : null;
+  static Uri? get support =>
+      _support.startsWith('https://') ? Uri.parse(_support) : null;
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +121,9 @@ class HousePromo extends StatelessWidget {
           runSpacing: 4,
           children: [
             Icon(Icons.phone_iphone, color: scheme.primary),
-            const Text('Kumanda iPhone’da da var: telefonun TV kumandası olsun.'),
+            const Text(
+              'Kumanda iPhone’da da var: telefonun TV kumandası olsun.',
+            ),
             TextButton(
               onPressed: () => launchUrl(appStore),
               child: const Text('App Store’da aç'),

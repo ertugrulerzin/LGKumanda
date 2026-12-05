@@ -9,9 +9,12 @@ import android.os.Build
 class MainActivity : FlutterActivity() {
     private var permissionResult: MethodChannel.Result? = null
     private val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+    private var tvScreen: TVScreen? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        tvScreen?.dispose()
+        tvScreen = TVScreen(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lgkumanda/network")
             .setMethodCallHandler { call, result ->
                 if (call.method != "requestLocalNetwork") {
@@ -25,6 +28,12 @@ class MainActivity : FlutterActivity() {
                     requestPermissions(arrayOf(permission), 7430)
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        tvScreen?.dispose()
+        tvScreen = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
