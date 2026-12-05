@@ -8,6 +8,7 @@ import 'package:xml/xml.dart';
 import 'protocol.dart';
 import 'network_access.dart';
 import 'transport.dart';
+import 'wake_on_lan.dart';
 
 import 'package:crypto/crypto.dart';
 
@@ -243,26 +244,168 @@ class TVDiscovery extends ChangeNotifier {
   }
 }
 
+/// Whether a saved TV can be found again after its address changed: the TLS
+/// pin plus its device UUID or, for records saved before the UUID was known,
+/// its wake MAC.
+bool canRecoverTV(Television tv) =>
+    tv.secure && (tv.deviceUUID != null || normalizedMac(tv.mac) != null);
+
+String? normalizedMac(String value) {
+  final mac = value.trim().toUpperCase().replaceAll('-', ':');
+  if (!RegExp(r'^[0-9A-F]{2}(:[0-9A-F]{2}){5}$').hasMatch(mac)) return null;
+  if (mac == '00:00:00:00:00:00' || mac == 'FF:FF:FF:FF:FF:FF') return null;
+  return mac;
+}
+
+/// Picks the saved TV among [candidates]: the pin must match, then the device
+/// UUID decides; without a UUID on either side the wake MAC does. A TV that
+/// reports another UUID is never taken, even with the same MAC.
+Television? resolveMovedTV(
+  Television saved,
+  String fingerprint,
+  List<Television> candidates,
+  Map<String, String> fingerprints, {
+  Map<String, String> macs = const {},
+}) {
+  if (!canRecoverTV(saved)) return null;
+  final mac = normalizedMac(saved.mac);
+  final hosts = candidates
+      .where((c) {
+        if (!isLocalHost(c.host) || fingerprints[c.host] != fingerprint) {
+          return false;
+        }
+        if (saved.deviceUUID != null && c.deviceUUID == saved.deviceUUID) {
+          return true;
+        }
+        if (saved.deviceUUID != null && c.deviceUUID != null) return false;
+        return mac != null && normalizedMac(macs[c.host] ?? '') == mac;
+      })
+      .map((c) => c.host)
+      .toSet();
+  if (hosts.length > 1) {
+    throw StateError('Birden fazla TV eşleşti. Cihazlar’dan doğru TV’yi seç.');
+  }
+  return hosts.isEmpty ? null : copyTelevision(saved, host: hosts.single);
+}
+
+/// Addresses that answer an SSDP search for a webOS TV or a DIAL screen. A TV
+/// that is on answers within a second at whatever address it now has.
+Future<List<String>> announcedHosts({
+  Duration wait = const Duration(milliseconds: 2500),
+}) async {
+  RawDatagramSocket socket;
+  try {
+    socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+  } on SocketException {
+    return [];
+  }
+  final hosts = <String>[];
+  final sub = socket.listen((event) {
+    if (event != RawSocketEvent.read) return;
+    final datagram = socket.receive();
+    final host = datagram?.address.address;
+    if (host != null && isLocalHost(host) && !hosts.contains(host)) {
+      hosts.add(host);
+    }
+  }, onError: (Object _) {});
+  try {
+    for (final service in [
+      'urn:lge-com:service:webos-second-screen:1',
+      'urn:dial-multiscreen-org:service:dial:1',
+    ]) {
+      final query =
+          'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n'
+          'MAN: "ssdp:discover"\r\nMX: 1\r\nST: $service\r\n\r\n';
+      try {
+        socket.send(query.codeUnits, InternetAddress('239.255.255.250'), 1900);
+      } on SocketException {
+        // The network may refuse multicast; the scan still runs.
+      }
+    }
+    await Future<void>.delayed(wait);
+    return hosts.take(32).toList();
+  } finally {
+    await sub.cancel();
+    socket.close();
+  }
+}
+
+Future<Map<String, String>> _macsFor(
+  Television saved,
+  String fingerprint,
+  List<Television> candidates,
+  Map<String, String> fingerprints,
+) async {
+  if (normalizedMac(saved.mac) == null) return {};
+  final hosts = candidates
+      .where(
+        (c) =>
+            fingerprints[c.host] == fingerprint &&
+            (c.deviceUUID == null || saved.deviceUUID == null),
+      )
+      .map((c) => c.host)
+      .take(16);
+  final result = <String, String>{};
+  await Future.wait(
+    hosts.map((host) async {
+      final mac = await discoverWakeMac(host, wait: const Duration(seconds: 2));
+      if (mac != null) result[host] = mac;
+    }),
+  );
+  return result;
+}
+
+/// Only the SSDP answer: cheap enough to repeat while a TV is waking.
+Future<Television?> quickFindMovedTV(
+  Television saved,
+  String fingerprint,
+) async {
+  if (!canRecoverTV(saved)) return null;
+  final hosts = await announcedHosts();
+  final candidates = <Television>[];
+  final fingerprints = <String, String>{};
+  await Future.wait(
+    hosts.take(16).map((host) async {
+      final certificate = await inspectTelevisionCertificate(host);
+      if (certificate == null || certificate.fingerprint != fingerprint) return;
+      final uuid = await readTVIdentity(host, fingerprint);
+      fingerprints[host] = certificate.fingerprint;
+      candidates.add(
+        Television(host: host, name: saved.name, deviceUUID: uuid),
+      );
+    }),
+  );
+  final macs = await _macsFor(saved, fingerprint, candidates, fingerprints);
+  return resolveMovedTV(
+    saved,
+    fingerprint,
+    candidates,
+    fingerprints,
+    macs: macs,
+  );
+}
+
+/// Asks the network first (SSDP), then scans the local /24 networks.
 Future<Television?> findMovedTV(Television saved, String fingerprint) async {
-  if (saved.deviceUUID == null || !saved.secure) return null;
+  if (!canRecoverTV(saved)) return null;
+  final quick = await quickFindMovedTV(saved, fingerprint);
+  if (quick != null) return quick;
   final discovery = TVDiscovery();
   try {
     await discovery.search([saved.host]);
-    final matches = discovery.found
-        .where(
-          (t) =>
-              t.deviceUUID == saved.deviceUUID &&
-              discovery.fingerprints[t.host] == fingerprint,
-        )
-        .toList();
-    if (matches.length > 1) {
-      throw StateError(
-        'Birden fazla TV eşleşti. Cihazlar’dan doğru TV’yi seç.',
-      );
-    }
-    return matches.isEmpty
-        ? null
-        : copyTelevision(saved, host: matches.single.host);
+    final macs = await _macsFor(
+      saved,
+      fingerprint,
+      discovery.found,
+      discovery.fingerprints,
+    );
+    return resolveMovedTV(
+      saved,
+      fingerprint,
+      discovery.found,
+      discovery.fingerprints,
+      macs: macs,
+    );
   } finally {
     discovery.dispose();
   }

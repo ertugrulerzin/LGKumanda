@@ -20,6 +20,7 @@ class TVClient extends ChangeNotifier {
     this.requestTimeout = const Duration(seconds: 10),
     this.readIdentity = readTVIdentity,
     this.findAddress = findMovedTV,
+    this.findAnnouncedAddress = quickFindMovedTV,
   });
   final TVStorage storage;
   final SocketFactory openSocket;
@@ -30,6 +31,11 @@ class TVClient extends ChangeNotifier {
   final Duration requestTimeout;
   final Future<String?> Function(String, String) readIdentity;
   final Future<Television?> Function(Television, String) findAddress;
+
+  /// The TV's new address from its SSDP answer, asked while waiting for a
+  /// woken TV whose old address stays closed.
+  final Future<Television?> Function(Television, String) findAnnouncedAddress;
+  DateTime? _lastAnnouncedSearch;
   TVPowerState powerState = TVPowerState.unknown;
   String get connectionLabel =>
       powerState == TVPowerState.standby ? 'TV kapalı' : state.label;
@@ -296,7 +302,7 @@ class TVClient extends ChangeNotifier {
       if (e is! LocalNetworkDenied &&
           !_wakeActive &&
           _allowRecovery &&
-          tv.deviceUUID != null) {
+          canRecoverTV(tv)) {
         await _recover(tv, generation);
         return;
       }
@@ -317,9 +323,10 @@ class TVClient extends ChangeNotifier {
     if (generation != _generation) return;
     final tv = selected;
     if (_allowRecovery &&
-        tv?.deviceUUID != null &&
+        tv != null &&
+        canRecoverTV(tv) &&
         state != LinkState.pairing) {
-      unawaited(_recover(tv!, generation));
+      unawaited(_recover(tv, generation));
       return;
     }
     if (_wakeActive) {
@@ -342,8 +349,9 @@ class TVClient extends ChangeNotifier {
       final tv = selected;
       if (_allowRecovery &&
           state != LinkState.pairing &&
-          tv?.deviceUUID != null) {
-        unawaited(_recover(tv!, generation));
+          tv != null &&
+          canRecoverTV(tv)) {
+        unawaited(_recover(tv, generation));
         return;
       }
       disconnect();
@@ -1091,14 +1099,44 @@ class TVClient extends ChangeNotifier {
         final tv = selected!;
         _probing = true;
         unawaited(
-          _portOpen(tv.host, tv.secure ? 3001 : 3000).then((open) {
-            _probing = false;
+          _portOpen(tv.host, tv.secure ? 3001 : 3000).then((open) async {
             if (open &&
                 _wakeActive &&
                 state == LinkState.disconnected &&
                 selected == tv) {
+              _probing = false;
               unawaited(connect(tv, fromWake: true));
+              return;
             }
+            // The router may have given the TV a new address while it was off.
+            final last = _lastAnnouncedSearch;
+            if (!open &&
+                canRecoverTV(tv) &&
+                (last == null ||
+                    DateTime.now().difference(last) >
+                        const Duration(seconds: 3))) {
+              _lastAnnouncedSearch = DateTime.now();
+              final pin = await storage.readSecret('cert.${tv.storageID}');
+              final moved = pin == null
+                  ? null
+                  : await findAnnouncedAddress(tv, pin).catchError((_) => null);
+              if (moved != null &&
+                  moved.host != tv.host &&
+                  _wakeActive &&
+                  state == LinkState.disconnected &&
+                  selected == tv) {
+                notice = 'TV yeni bir ağ adresiyle açıldı; bağlanılıyor…';
+                unawaited(
+                  connect(
+                    moved,
+                    credentialID: tv.storageID,
+                    allowRecovery: false,
+                    fromWake: true,
+                  ),
+                );
+              }
+            }
+            _probing = false;
           }),
         );
       }
