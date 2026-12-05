@@ -170,6 +170,70 @@ final class AddressRecoveryTests: XCTestCase {
         let persisted = try JSONDecoder().decode([Television].self, from: XCTUnwrap(preferences.data(forKey: "televisions")))
         XCTAssertEqual(persisted.first?.host, saved.host)
     }
+    func testRecordWithoutUUIDIsRecoveredByItsWakeMAC() {
+        var legacy = television(name: "Salon", host: "192.168.1.3")
+        legacy.deviceUUID = nil
+        legacy.mac = "20-30-40-50-60-7a"
+        let moved = Television(name: "LG TV", host: "192.168.1.44")
+        let other = Television(name: "LG TV", host: "192.168.1.45")
+        let fingerprints = [moved.host: pin, other.host: pin]
+        guard case .found(let updated) = TVAddressRecovery.resolve(legacy, fingerprint: pin, candidates: [moved, other],
+            fingerprints: fingerprints, macs: [moved.host: "20:30:40:50:60:7A", other.host: "AA:BB:CC:DD:EE:FF"]) else {
+            return XCTFail("The MAC decides between TVs sharing a certificate")
+        }
+        XCTAssertEqual(updated.host, moved.host)
+        XCTAssertEqual(updated.id, legacy.id)
+        XCTAssertEqual(TVAddressRecovery.resolve(legacy, fingerprint: pin, candidates: [moved, other],
+            fingerprints: fingerprints, macs: [:]), .notFound, "No MAC answer, no match")
+        XCTAssertEqual(TVAddressRecovery.resolve(legacy, fingerprint: pin, candidates: [moved],
+            fingerprints: [moved.host: otherPin], macs: [moved.host: "20:30:40:50:60:7A"]), .notFound, "The pin is still required")
+        XCTAssertTrue(TVAddressRecovery.canRecover(legacy))
+        legacy.mac = ""
+        XCTAssertFalse(TVAddressRecovery.canRecover(legacy))
+    }
+    func testUnreadUUIDFallsBackToMACButAnotherUUIDNeverMatches() {
+        var saved = television(name: "Salon", host: "192.168.1.3")
+        saved.mac = "20:30:40:50:60:7A"
+        let silent = Television(name: "LG TV", host: "192.168.1.44")
+        var other = Television(name: "LG TV", host: "192.168.1.45")
+        other.deviceUUID = "09c32aac-ddb8-409e-95dd-df05f2d6f746"
+        let macs = [silent.host: saved.mac, other.host: saved.mac]
+        guard case .found(let updated) = TVAddressRecovery.resolve(saved, fingerprint: pin, candidates: [silent, other],
+            fingerprints: [silent.host: pin, other.host: pin], macs: macs) else { return XCTFail("Expected MAC match") }
+        XCTAssertEqual(updated.host, silent.host)
+    }
+    /// A TV turned off and back on with a new DHCP address is found by its SSDP answer while
+    /// the app waits for it, instead of watching the old address forever.
+    @MainActor func testStandbyWatchFollowsTheTVToANewAddress() async throws {
+        let suite = "LGAddressRecoveryTests.\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let saved = television(name: "Salon", host: "192.168.1.250")
+        var moved = saved; moved.host = "192.168.1.251"
+        defer { KeychainStore.delete("cert.\(saved.id)") }
+        XCTAssertTrue(KeychainStore.save(pin, account: "cert.\(saved.id)"))
+        preferences.set(try JSONEncoder().encode([saved]), forKey: "televisions")
+        let asked = Counter()
+        let client = TVClient(preferences: preferences, identityReader: { _, _ in nil },
+            addressFinder: { _, _ in .notFound },
+            announcedAddressFinder: { tv, fingerprint in
+                await asked.add()
+                return fingerprint == String(repeating: "a", count: 64) && tv.host == "192.168.1.250" ? .found(moved) : .notFound
+            })
+        defer { client.disconnect() }
+        client.updatePowerState(["state": "Suspend"])
+        XCTAssertEqual(client.powerState, .standby)
+        var followed = false
+        for _ in 0..<80 {
+            if client.selected?.host == moved.host { followed = true; break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(followed, "The watch connects to the TV's new address")
+        let count = await asked.value
+        XCTAssertGreaterThanOrEqual(count, 1)
+        let persisted = try JSONDecoder().decode([Television].self, from: XCTUnwrap(preferences.data(forKey: "televisions")))
+        XCTAssertEqual(persisted.first?.host, saved.host, "Saved only after the TV accepts registration")
+    }
     @MainActor func testCancelledRecoveryDoesNotStartAnotherScan() async {
         let saved = television(name: "Salon", host: "192.168.1.3")
         let task = Task { await TVAddressRecovery.find(saved, fingerprint: pin) }
@@ -177,4 +241,9 @@ final class AddressRecoveryTests: XCTestCase {
         let result = await task.value
         XCTAssertEqual(result, .cancelled)
     }
+}
+
+private actor Counter {
+    private(set) var value = 0
+    func add() { value += 1 }
 }

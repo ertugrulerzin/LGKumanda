@@ -221,6 +221,41 @@ import CryptoKit
         }
         return nil
     }
+    /// Addresses that answer an SSDP search for a webOS TV or a DIAL screen, in the order they
+    /// answered. Callers verify each one; an answer alone identifies nothing.
+    nonisolated static func announcedHosts(wait: TimeInterval) -> [String] {
+        let descriptor = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard descriptor >= 0 else { return [] }
+        defer { Darwin.close(descriptor) }
+        var target = sockaddr_in()
+        target.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        target.sin_family = sa_family_t(AF_INET)
+        target.sin_port = UInt16(1900).bigEndian
+        inet_pton(AF_INET, "239.255.255.250", &target.sin_addr)
+        for service in ["urn:lge-com:service:webos-second-screen:1", "urn:dial-multiscreen-org:service:dial:1"] {
+            let query = Array("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: \(service)\r\n\r\n".utf8)
+            _ = withUnsafePointer(to: &target) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.sendto(descriptor, query, query.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+        var hosts: [String] = []
+        let end = Date().addingTimeInterval(wait)
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while Date() < end, hosts.count < 32 {
+            var poller = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            guard Darwin.poll(&poller, 1, 200) > 0 else { continue }
+            var from = sockaddr_in(); var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let count = withUnsafeMutablePointer(to: &from) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.recvfrom(descriptor, &buffer, buffer.count, 0, $0, &length) }
+            }
+            guard count > 0 else { continue }
+            let host = LocalSubnet.string(UInt32(bigEndian: from.sin_addr.s_addr))
+            if TVProtocol.validHost(host), !hosts.contains(host) { hosts.append(host) }
+        }
+        return hosts
+    }
     nonisolated private static func probe() -> [String] {
         let descriptor = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard descriptor >= 0 else { return [] }

@@ -100,14 +100,17 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
     private let preferences: UserDefaults
     private let readDeviceIdentity: @Sendable (String, String) async -> String?
     private let findTVAddress: @MainActor (Television, String) async -> TVAddressRecovery.Result
+    private let announcedTVAddress: @Sendable (Television, String) async -> TVAddressRecovery.Result
     private let probeWakeMAC: @Sendable (String) async -> String?
     init(preferences: UserDefaults = .standard,
          wakeMACProbe: @escaping @Sendable (String) async -> String? = { await WakeOnLAN.discoverMAC(host: $0) },
          identityReader: @escaping @Sendable (String, String) async -> String? = { await TVIdentityProbe.read(host: $0, fingerprint: $1) },
-         addressFinder: @escaping @MainActor (Television, String) async -> TVAddressRecovery.Result = { await TVAddressRecovery.find($0, fingerprint: $1) }) {
+         addressFinder: @escaping @MainActor (Television, String) async -> TVAddressRecovery.Result = { await TVAddressRecovery.find($0, fingerprint: $1) },
+         announcedAddressFinder: @escaping @Sendable (Television, String) async -> TVAddressRecovery.Result = { await TVAddressRecovery.quickFind($0, fingerprint: $1) }) {
         self.preferences = preferences
         self.readDeviceIdentity = identityReader
         self.findTVAddress = addressFinder
+        self.announcedTVAddress = announcedAddressFinder
         self.probeWakeMAC = wakeMACProbe
         if let data = preferences.data(forKey: "televisions"),
            let saved = try? JSONDecoder().decode([Television].self, from: data) {
@@ -232,7 +235,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
     }
     private func connectionFailed(token: UUID, message: String) {
         guard generation == token else { return }
-        guard addressRecoveryAllowed, state != .pairing, let tv = selected, tv.secure, tv.deviceUUID != nil,
+        guard addressRecoveryAllowed, state != .pairing, let tv = selected, TVAddressRecovery.canRecover(tv),
               televisions.contains(where: { $0.id == tv.id }),
               let fingerprint = KeychainStore.read("cert.\(tv.id)") else {
             resetConnection()
@@ -661,7 +664,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 guard let self else { return }
                 self.waking = false
                 guard self.state == .disconnected else { return }
-                if delivery.broadcast, tv.deviceUUID != nil {
+                if delivery.broadcast, TVAddressRecovery.canRecover(tv) {
                     // The TV may have woken with a new DHCP address; connecting runs address recovery.
                     self.connect(to: tv)
                     self.notice = "TV eski adresinde yanıt vermedi; ağda aranıyor…"
@@ -675,13 +678,18 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
     /// Waits for the TV to answer on its webOS port and connects, retrying while it boots.
     /// Right after a power-off the port can stay open briefly, so a standby watch only
     /// reconnects after it has seen the port closed (the TV was really turned back on).
-    private func watchForPowerOn(_ tv: Television, requireClosedFirst: Bool, timeout: Duration?, onTimeout: (() -> Void)? = nil) {
+    /// While the old address stays closed, the network is also asked (SSDP) every few seconds:
+    /// a TV turned back on may have been given a new address by the router.
+    private func watchForPowerOn(_ watched: Television, requireClosedFirst: Bool, timeout: Duration?, onTimeout: (() -> Void)? = nil) {
         powerOnWatch?.cancel()
-        let port: UInt16 = tv.secure ? 3001 : 3000
+        let port: UInt16 = watched.secure ? 3001 : 3000
+        let announced = announcedTVAddress
         powerOnWatch = Task { [weak self] in
+            var tv = watched
             let start = ContinuousClock.now
             var seenClosed = !requireClosedFirst
             var lastAttempt: ContinuousClock.Instant?
+            var lastSearch: ContinuousClock.Instant?
             while !Task.isCancelled {
                 guard let client = self, client.selected?.id == tv.id else { return }
                 if client.state == .connected { client.powerOnWatch = nil; return }
@@ -694,11 +702,27 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 guard !Task.isCancelled else { return }
                 if !open {
                     seenClosed = true
+                    if client.state == .disconnected, TVAddressRecovery.canRecover(tv),
+                       lastSearch.map({ ContinuousClock.now - $0 > (client.waking ? .seconds(3) : .seconds(8)) }) ?? true,
+                       let pin = KeychainStore.read("cert.\(tv.id)") {
+                        lastSearch = .now
+                        let result = await announced(tv, pin)
+                        // The same address is left to the port check, which knows whether the TV
+                        // really came back on (it can still answer briefly right after turning off).
+                        if !Task.isCancelled, client.selected?.id == tv.id, client.state == .disconnected,
+                           case .found(let moved) = result, moved.host != tv.host {
+                            tv = moved
+                            lastAttempt = .now
+                            client.ignoreStandbyUntil = .now + .seconds(30)
+                            client.connect(to: moved, allowAddressRecovery: false, persistNewAddress: true)
+                            client.notice = "TV yeni bir ağ adresiyle açıldı; bağlanılıyor…"
+                        }
+                    }
                 } else if seenClosed, client.state == .disconnected,
                           lastAttempt.map({ ContinuousClock.now - $0 > (client.waking ? .seconds(2) : .seconds(4)) }) ?? true {
                     lastAttempt = .now
                     client.ignoreStandbyUntil = .now + .seconds(30)
-                    client.connect(to: tv, allowAddressRecovery: false, persistNewAddress: false)
+                    client.connect(to: tv, allowAddressRecovery: false, persistNewAddress: tv.host != watched.host)
                     client.notice = "TV açıldı, bağlanılıyor…"
                 }
                 // After a wake the TV answers within seconds; check often so it connects at once.
