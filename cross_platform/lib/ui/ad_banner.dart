@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/ads.dart';
 
@@ -71,6 +75,7 @@ class _AdBannerState extends State<AdBanner> {
 
   @override
   Widget build(BuildContext context) {
+    if (HousePromo.shown) return const HousePromo();
     if (Ads.shared.ready && _ad == null) _load();
     final ad = _ad;
     if (ad == null || !_loaded) return const SizedBox.shrink();
@@ -80,6 +85,54 @@ class _AdBannerState extends State<AdBanner> {
         width: ad.size.width.toDouble(),
         height: ad.size.height.toDouble(),
         child: AdWidget(ad: ad),
+      ),
+    );
+  }
+}
+
+/// Mac and Windows have no ad network for apps; the banner's place shows our own
+/// promotion instead: the phone app, and a support link when one is configured.
+class HousePromo extends StatelessWidget {
+  const HousePromo({super.key});
+
+  static bool get shown => !kIsWeb && (Platform.isMacOS || Platform.isWindows);
+
+  static final appStore = Uri.parse('https://apps.apple.com/app/id6835043961');
+
+  /// Set with --dart-define=KUMANDA_SUPPORT_URL=https://... to show "Destek ol".
+  static const _support = String.fromEnvironment('KUMANDA_SUPPORT_URL');
+  static Uri? get support => _support.startsWith('https://') ? Uri.parse(_support) : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final support = HousePromo.support;
+    return Semantics(
+      container: true,
+      label: 'Tanıtım',
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        color: scheme.surfaceContainerHighest,
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Icon(Icons.phone_iphone, color: scheme.primary),
+            const Text('Kumanda iPhone’da da var: telefonun TV kumandası olsun.'),
+            TextButton(
+              onPressed: () => launchUrl(appStore),
+              child: const Text('App Store’da aç'),
+            ),
+            if (support != null)
+              TextButton.icon(
+                onPressed: () => launchUrl(support),
+                icon: const Icon(Icons.favorite_outline),
+                label: const Text('Destek ol'),
+              ),
+          ],
+        ),
       ),
     );
   }
