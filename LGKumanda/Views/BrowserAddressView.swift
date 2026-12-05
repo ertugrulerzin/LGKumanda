@@ -13,7 +13,8 @@ struct BrowserAddressView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Adres ya da aranacak kelimeleri yaz. Sayfa hem TV'de hem burada açılır; bağlantılara telefonda dokun, TV aynı sayfayı açar. TV'de işaretçi gerekmez.")
                     .font(.body).padding(.top, 20)
-                Label(client.selected?.name ?? "Önce bir TV'ye bağlan", systemImage: "tv")
+                Label(TVScreen.shared.isConnected ? "TV ekranı (AirPlay) bağlı" : client.selected?.name ?? "Önce bir TV'ye bağlan",
+                      systemImage: TVScreen.shared.isConnected ? "airplayvideo" : "tv")
                     .font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
             }.padding(.horizontal, 20).frame(maxWidth: .infinity, alignment: .leading)
@@ -39,7 +40,7 @@ struct BrowserAddressView: View {
                                 Image(systemName: isSearch ? "magnifyingglass" : "arrow.up.right")
                             }.frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.borderedProminent)
-                            .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sending || client.state != .connected)
+                            .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sending || (client.state != .connected && !TVScreen.shared.isConnected))
                     }.padding(16).background(Theme.surface)
                 }
                 .navigationTitle("Web adresi").navigationBarTitleDisplayMode(.inline)
@@ -58,7 +59,8 @@ struct BrowserAddressView: View {
             Task {
                 defer { sending = false }
                 do {
-                    try await client.openBrowser(target.url)
+                    // On the AirPlay screen the page opens in the app; the TV browser is not needed.
+                    if !TVScreen.shared.isConnected { try await client.openBrowser(target.url) }
                     focused = false
                     mirroring = target.url
                 } catch { failure = error.localizedDescription }

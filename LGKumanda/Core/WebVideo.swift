@@ -48,6 +48,23 @@ struct WebVideoSession {
 
 enum WebVideoDiscovery {
     /// Passive DOM/resource observation, including iframe documents. No fetch/XHR monkey-patching.
+    /// Main frame only: how far down the page is, as a share of its scrollable height, and the
+    /// position in CSS pixels. Used to keep the TV's page at the same place.
+    static let scrollScript = """
+    (function () {
+      var pending = false;
+      function send() {
+        pending = false;
+        var e = document.scrollingElement || document.documentElement;
+        var max = Math.max(0, e.scrollHeight - window.innerHeight);
+        try { window.webkit.messageHandlers.pageScroll.postMessage({r: max > 0 ? window.scrollY / max : 0, y: window.scrollY}); } catch (_) {}
+      }
+      window.addEventListener('scroll', function () {
+        if (!pending) { pending = true; setTimeout(send, 120); }
+      }, {passive: true});
+    })();
+    """
+
     static let script = """
     (function () {
       var sent = new Set(), timer = null;
@@ -85,7 +102,8 @@ enum WebVideoDiscovery {
         if (!v || !v.pause) return;
         scan();
         v.pause(); v.muted = true;
-        try { window.webkit.messageHandlers.mediaPlay.postMessage(1); } catch (_) {}
+        var src = v.currentSrc || v.src || '', s = v.querySelector('source');
+        try { window.webkit.messageHandlers.mediaPlay.postMessage({url:src, mime:v.getAttribute('type') || (s && s.type) || '', title:v.getAttribute('aria-label') || v.title || document.title || 'Web videosu'}); } catch (_) {}
       }, true);
       scan();
     })();

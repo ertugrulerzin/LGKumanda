@@ -47,6 +47,11 @@ targets:
           - SKAdNetworkIdentifier: cstr6suwn9.skadnetwork
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+          # AirPlay Screen Mirroring: the TV shows the open web page full size (TVScreen).
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleExternalDisplayNonInteractive:
+              - UISceneConfigurationName: TV
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).TVSceneDelegate
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ertugrul.LGKumanda

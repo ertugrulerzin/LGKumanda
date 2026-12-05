@@ -9,21 +9,57 @@ struct PhoneBrowserView: View {
     @State private var page = PhoneBrowserPage()
     /// Why the TV touch pad is open; nil when closed.
     @State private var touchPad: TouchPadReason?
+    private let screen = TVScreen.shared
     var body: some View {
-        PhoneWebView(start: start, page: page, mediaBlocked: {
-            if touchPad == nil { touchPad = .videos }
+        PhoneWebView(start: start, page: page, mediaBlocked: { pressed in
+            if screen.isConnected {
+                let choice = TVScreenSync.pick(pressed: pressed, found: page.catalog.videos)
+                let pageURL = page.url
+                Task { await screen.play(choice, page: pageURL) }
+            } else if touchPad == nil { touchPad = .videos }
+        }, scrolled: { ratio, y in
+            if screen.isConnected { screen.scroll(to: ratio) } else { page.followScroll(y, client: client) }
         }) { url in
             if !page.isPresentingPlayer { page.forward(url, client:client) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "tv").foregroundStyle(.secondary)
-                Text(page.forwardingFailure ?? (page.forwarding ? "Sayfa TV'ye gönderiliyor…" : "Bağlantıyı telefonda seç. Video için Videolar düğmesini kullan.")).font(.footnote)
-                    .foregroundStyle(page.forwardingFailure == nil ? Color.secondary : Color.red).lineLimit(3)
+                Image(systemName: screen.isConnected ? "airplayvideo" : "tv").foregroundStyle(screen.isConnected ? Theme.accent : .secondary)
+                Text(status).font(.footnote)
+                    .foregroundStyle(page.forwardingFailure == nil || screen.isConnected ? Color.secondary : Color.red).lineLimit(3)
+                    .accessibilityIdentifier("browserStatus")
                 Spacer(minLength: 0)
             }.padding(.horizontal, 16).padding(.vertical, 8).background(Theme.surface)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let video = screen.video { TVScreenVideoBar(video: video, close: { screen.stopVideo() }) }
+            else { controls }
+        }
+        .sheet(item: $touchPad, onDismiss: { client.stopPointerMotion() }) { reason in
+            if reason == .videos {
+                WebVideoSheet(page:page)
+                    .onAppear { page.isPresentingPlayer = true }
+                    .onDisappear { page.isPresentingPlayer = false }
+            }
+            else { TVTouchPadSheet() }
+        }
+        .navigationTitle(page.title.isEmpty ? "Web" : page.title).navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            screen.showsWeb = true
+            if screen.isConnected { screen.show(start) }
+        }
+        .onChange(of: screen.isConnected) { _, connected in
+            if connected, let url = page.url ?? Optional(start) { screen.show(url) }
+        }
+        .onDisappear { page.cancelForwarding(); screen.browserClosed() }
+    }
+    private var status: String {
+        if screen.isConnected {
+            return screen.video == nil ? "Sayfa TV ekranında (AirPlay). Telefonda gez, kaydır; video TV'de oynar." : "Video TV'de oynuyor. Aşağıdan yönet."
+        }
+        return page.forwardingFailure ?? (page.forwarding ? "Sayfa TV'ye gönderiliyor…" : "Bağlantıyı telefonda seç. Sayfanın TV'de birebir görünmesi için Denetim Merkezi'nden Ekran Yansıtma ile TV'yi seç.")
+    }
+    private var controls: some View {
             VStack(spacing:4) {
                 HStack(spacing:8) {
                     Button { page.webView?.goBack() } label: { Image(systemName:"chevron.backward").frame(width:44,height:44) }
@@ -35,10 +71,13 @@ struct PhoneBrowserView: View {
                         Label(page.catalog.videos.isEmpty ? "Videolar" : "Videolar (\(page.catalog.videos.count))",systemImage:"play.rectangle")
                             .font(.subheadline).frame(minHeight:44)
                     }.accessibilityIdentifier("webVideos")
-                    Button { touchPad = .button } label: { Image(systemName:"cursorarrow.rays").frame(width:44,height:44) }
-                        .disabled(!client.pointerReady).accessibilityLabel("TV'de dokunmatik")
+                    if !screen.isConnected {
+                        Button { touchPad = .button } label: { Image(systemName:"cursorarrow.rays").frame(width:44,height:44) }
+                            .disabled(!client.pointerReady).accessibilityLabel("TV'de dokunmatik")
+                    }
                 }
-                HStack(spacing:8) {
+                // With the AirPlay screen the TV shows this page; its own browser is not used.
+                if !screen.isConnected { HStack(spacing:8) {
                     Text("TV").font(.caption).foregroundStyle(.secondary)
                     Spacer(minLength:0)
                     browserKey(.left,"chevron.left","TV'de sola")
@@ -47,19 +86,8 @@ struct PhoneBrowserView: View {
                         .disabled(!client.pointerReady).accessibilityLabel("TV'de OK")
                     browserKey(.down,"chevron.down","TV'de aşağı")
                     browserKey(.right,"chevron.right","TV'de sağa")
-                }.buttonStyle(.bordered)
+                }.buttonStyle(.bordered) }
             }.padding(.horizontal,12).padding(.vertical,6).background(Theme.surface)
-        }
-        .sheet(item: $touchPad, onDismiss: { client.stopPointerMotion() }) { reason in
-            if reason == .videos {
-                WebVideoSheet(page:page)
-                    .onAppear { page.isPresentingPlayer = true }
-                    .onDisappear { page.isPresentingPlayer = false }
-            }
-            else { TVTouchPadSheet() }
-        }
-        .navigationTitle(page.title.isEmpty ? "Web" : page.title).navigationBarTitleDisplayMode(.inline)
-        .onDisappear { page.cancelForwarding() }
     }
     private func browserKey(_ key: RemoteKey, _ symbol: String, _ title: String) -> some View {
         Button { client.key(key) } label: { Image(systemName:symbol).frame(minWidth:36,minHeight:36) }
@@ -119,6 +147,7 @@ struct TVTouchPadSheet: View {
     @ObservationIgnored private var forwardToken = UUID()
 
     func forward(_ url: URL, client: TVClient) {
+        if TVScreen.shared.isConnected { TVScreen.shared.show(url); return }
         let token = UUID(); forwardToken = token
         let previous = forwardingTask
         forwarding = true; forwardingFailure = nil
@@ -130,6 +159,18 @@ struct TVTouchPadSheet: View {
             catch { if self.forwardToken == token { self.forwardingFailure = error.localizedDescription } }
         }
     }
+    /// Without a second screen the TV browser is scrolled with the pointer's wheel, by about
+    /// as much as the phone's page moved.
+    @ObservationIgnored private var lastScrollY: Double?
+    @ObservationIgnored private var scrollRemainder: Double = 0
+    static let pixelsPerScrollStep = 100.0
+    func followScroll(_ y: Double, client: TVClient) {
+        defer { lastScrollY = y }
+        guard let last = lastScrollY, client.pointerReady, !forwarding, !isPresentingPlayer else { return }
+        let steps = TVScreenSync.scrollSteps(&scrollRemainder, moved: y - last, perStep: Self.pixelsPerScrollStep)
+        for _ in 0..<min(abs(steps), 12) { client.pointerMessage("type:scroll\ndx:0\ndy:\(steps > 0 ? 1 : -1)\n\n") }
+    }
+    func resetScroll() { lastScrollY = nil; scrollRemainder = 0 }
     func cancelForwarding() {
         forwardToken = UUID(); forwardingTask?.cancel(); forwardingTask = nil; forwarding = false
     }
@@ -138,18 +179,21 @@ struct TVTouchPadSheet: View {
 private struct PhoneWebView: UIViewRepresentable {
     let start: URL
     let page: PhoneBrowserPage
-    let mediaBlocked: () -> Void
+    let mediaBlocked: (WebVideo?) -> Void
+    let scrolled: (Double, Double) -> Void
     let openOnTV: (URL) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = WebSession.store
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.defaultWebpagePreferences.preferredContentMode = .desktop
         configuration.userContentController.addUserScript(WKUserScript(source: WebVideoDiscovery.script, injectionTime:.atDocumentStart, forMainFrameOnly:false))
         configuration.userContentController.add(context.coordinator, name:"mediaPlay")
         configuration.userContentController.add(context.coordinator, name:"videoSource")
+        configuration.userContentController.addUserScript(WKUserScript(source: WebVideoDiscovery.scrollScript, injectionTime:.atDocumentEnd, forMainFrameOnly:true))
+        configuration.userContentController.add(context.coordinator, name:"pageScroll")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
@@ -158,6 +202,10 @@ private struct PhoneWebView: UIViewRepresentable {
         view.accessibilityIdentifier = "phoneBrowser"
         page.webView = view
         context.coordinator.sent = start
+        // Pages that change their address without loading (history.pushState) are followed too.
+        context.coordinator.urlObservation = view.observe(\.url, options: [.new]) { [weak coordinator = context.coordinator] web, _ in
+            MainActor.assumeIsolated { coordinator?.addressChanged(web) }
+        }
         view.load(URLRequest(url: start))
         return view
     }
@@ -165,6 +213,8 @@ private struct PhoneWebView: UIViewRepresentable {
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "mediaPlay")
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "videoSource")
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "pageScroll")
+        coordinator.urlObservation = nil
         uiView.stopLoading()
         uiView.navigationDelegate = nil
         uiView.uiDelegate = nil
@@ -175,6 +225,7 @@ private struct PhoneWebView: UIViewRepresentable {
         var sent: URL?
         var firstLoad = true
         var lastMediaBlock = Date.distantPast
+        var urlObservation: NSKeyValueObservation?
         init(_ parent: PhoneWebView) { self.parent = parent }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.webView === parent.page.webView else { return }
@@ -182,9 +233,18 @@ private struct PhoneWebView: UIViewRepresentable {
                 parent.page.catalog.receive(message.body)
                 return
             }
+            if message.name == "pageScroll" {
+                guard message.frameInfo.isMainFrame, let value = message.body as? [String: Any],
+                      let ratio = (value["r"] as? NSNumber)?.doubleValue, let y = (value["y"] as? NSNumber)?.doubleValue,
+                      ratio.isFinite, y.isFinite else { return }
+                parent.scrolled(ratio, y)
+                return
+            }
             guard Date().timeIntervalSince(lastMediaBlock) > 3 else { return }
             lastMediaBlock = Date()
-            parent.mediaBlocked()
+            let pressed = (message.body as? [String: Any]).flatMap(WebVideo.parse)
+            if pressed != nil { parent.page.catalog.receive(message.body) }
+            parent.mediaBlocked(pressed)
         }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -199,6 +259,7 @@ private struct PhoneWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             parent.page.catalog.reset()
+            parent.page.resetScroll()
         }
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { refresh(webView) }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { firstLoad = false }
@@ -218,11 +279,59 @@ private struct PhoneWebView: UIViewRepresentable {
             if action.targetFrame == nil { webView.load(action.request) }
             return nil
         }
+        /// An address change without a page load, such as history.pushState in a site's player.
+        func addressChanged(_ webView: WKWebView) {
+            guard !firstLoad, !webView.isLoading, let url = webView.url,
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url != sent else { return }
+            refresh(webView)
+            let samePage = TVScreenSync.sameDocument(url, sent)
+            sent = url
+            if !samePage { parent.openOnTV(url) }
+        }
         private func refresh(_ webView: WKWebView) {
             parent.page.title = webView.title ?? ""
             parent.page.url = webView.url
             parent.page.canGoBack = webView.canGoBack
             parent.page.canGoForward = webView.canGoForward
         }
+    }
+}
+
+/// Controls for a page video playing on the TV screen.
+struct TVScreenVideoBar: View {
+    let video: TVScreenVideo
+    let close: () -> Void
+    @State private var dragging: Double?
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text(video.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                Button(action: close) { Label("Sayfaya dön", systemImage: "xmark").font(.subheadline) }
+                    .accessibilityIdentifier("tvVideoClose")
+            }
+            if let failure = video.failure { Text(failure).font(.caption).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+            if !video.isLive {
+                Slider(value: Binding(get: { dragging ?? video.position }, set: { dragging = $0 }),
+                       in: 0...max(video.duration, 1)) { editing in
+                    if !editing, let target = dragging { video.seek(to: target); dragging = nil }
+                }.accessibilityLabel("Videoda konum")
+                HStack {
+                    Text(Self.clock(dragging ?? video.position)); Spacer(); Text(Self.clock(video.duration))
+                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 28) {
+                Button { video.seek(by: -10) } label: { Image(systemName: "gobackward.10").font(.title2) }
+                    .disabled(video.isLive).accessibilityLabel("10 saniye geri")
+                Button { video.toggle() } label: { Image(systemName: video.isPlaying ? "pause.fill" : "play.fill").font(.title) }
+                    .accessibilityLabel(video.isPlaying ? "Duraklat" : "Oynat").accessibilityIdentifier("tvVideoToggle")
+                Button { video.seek(by: 10) } label: { Image(systemName: "goforward.10").font(.title2) }
+                    .disabled(video.isLive).accessibilityLabel("10 saniye ileri")
+            }.frame(minHeight: 44)
+        }.padding(.horizontal, 16).padding(.vertical, 10).background(Theme.surface)
+    }
+    static func clock(_ seconds: Double) -> String {
+        let s = Int(seconds.isFinite ? max(0, seconds) : 0)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 }
