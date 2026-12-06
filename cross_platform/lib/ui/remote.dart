@@ -788,7 +788,8 @@ class TVPowerButton extends StatelessWidget {
       final busy = client.waking || client.state == LinkState.connecting;
       return FilledButton.tonalIcon(
         key: const ValueKey('tvPower'),
-        onPressed: client.selected == null || (busy && !on)
+        // Still searching for a switched-off TV must not lock the key that turns it on.
+        onPressed: client.selected == null || (client.waking && !on)
             ? null
             : () async {
                 if (on) {

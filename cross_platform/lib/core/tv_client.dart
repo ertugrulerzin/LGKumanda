@@ -21,7 +21,16 @@ class TVClient extends ChangeNotifier {
     this.readIdentity = readTVIdentity,
     this.findAddress = findMovedTV,
     this.findAnnouncedAddress = quickFindMovedTV,
+    this.portOpen = probePort,
+    this.sendWake = sendWakePackets,
   });
+
+  /// Whether the TV answers on its webOS port (a quick TCP check).
+  final Future<bool> Function(String host, int port) portOpen;
+
+  /// Sends the Wake-on-LAN packets for a TV.
+  final Future<void> Function(Television tv, {bool Function()? cancelled})
+  sendWake;
   final TVStorage storage;
   final SocketFactory openSocket;
   final Future<void> Function() ensureNetworkAccess;
@@ -43,7 +52,9 @@ class TVClient extends ChangeNotifier {
   bool _polling = false,
       _queryPower = true,
       _allowRecovery = true,
-      _wakeActive = false;
+      _wakeActive = false,
+      _standbyWatch = false,
+      _seenClosed = true;
   DateTime? _wakeDeadline;
   List<Television> televisions = [];
   Television? selected;
@@ -70,6 +81,10 @@ class TVClient extends ChangeNotifier {
 
   /// A wake packet went out and the app is waiting for the TV to come up.
   bool get waking => _wakeActive;
+
+  /// Waiting for the TV to come on, after a wake or because it was found switched off.
+  /// Failed attempts then retry quietly instead of searching the network.
+  bool get _watchingPower => _wakeActive || _standbyWatch;
 
   /// The TV is on and controllable, so the power key means "turn off".
   bool get isOn => connected && powerState != TVPowerState.standby;
@@ -187,6 +202,7 @@ class TVClient extends ChangeNotifier {
       _wakeTimer?.cancel();
       _wakeTimer = null;
       _wakeActive = false;
+      _standbyWatch = false;
       _wakeAttempt++;
     }
     _generation++;
@@ -300,13 +316,13 @@ class TVClient extends ChangeNotifier {
       // While waking, a slow answer means "still booting", not "moved":
       // retry the same address instead of scanning the network.
       if (e is! LocalNetworkDenied &&
-          !_wakeActive &&
+          !_watchingPower &&
           _allowRecovery &&
           canRecoverTV(tv)) {
         await _recover(tv, generation);
         return;
       }
-      if (_wakeActive) {
+      if (_watchingPower) {
         disconnect(preserveWake: true);
         return;
       }
@@ -323,13 +339,14 @@ class TVClient extends ChangeNotifier {
     if (generation != _generation) return;
     final tv = selected;
     if (_allowRecovery &&
+        !_watchingPower &&
         tv != null &&
         canRecoverTV(tv) &&
         state != LinkState.pairing) {
       unawaited(_recover(tv, generation));
       return;
     }
-    if (_wakeActive) {
+    if (_watchingPower) {
       disconnect(preserveWake: true);
       return;
     }
@@ -342,7 +359,7 @@ class TVClient extends ChangeNotifier {
     _deadline?.cancel();
     _deadline = Timer(duration, () {
       if (generation != _generation) return;
-      if (_wakeActive) {
+      if (_watchingPower) {
         disconnect(preserveWake: true);
         return;
       }
@@ -553,8 +570,7 @@ class TVClient extends ChangeNotifier {
 
   Future<void> _recover(Television tv, int generation) async {
     if (generation != _generation) return;
-    final waking = _wakeActive;
-    disconnect(preserveWake: waking);
+    disconnect(preserveWake: _watchingPower);
     final token = _generation;
     state = LinkState.connecting;
     notice = 'TV’nin güncel ağ adresi aranıyor…';
@@ -569,17 +585,24 @@ class TVClient extends ChangeNotifier {
           found,
           credentialID: tv.storageID,
           allowRecovery: false,
-          fromWake: waking,
+          fromWake: _watchingPower,
         );
         return;
       }
-      if (waking) {
+      // Checked now, not when the search began: the user may have pressed
+      // the power key while it ran, and that wake must keep going.
+      if (_watchingPower) {
         disconnect(preserveWake: true);
         return;
       }
+      // Not on the network is what a switched-off TV looks like. Offer the
+      // power key and connect by itself when the TV is turned on.
       disconnect();
-      notice = null;
-      error = 'Kayıtlı TV ağda bulunamadı. TV açık ve aynı ağda olmalı.';
+      error = null;
+      notice = tv.mac.isEmpty
+          ? 'TV ağda bulunamadı; kapalı olabilir. TV’yi açınca kendiliğinden bağlanır.'
+          : 'TV kapalı görünüyor. Açmak için güç tuşuna bas; TV’yi kendi kumandasıyla açarsan da kendiliğinden bağlanır.';
+      _startPowerWatch(woke: false);
       _emit();
     } catch (e) {
       if (token != _generation) return;
@@ -622,7 +645,10 @@ class TVClient extends ChangeNotifier {
     }
     if (power == TVPowerState.standby) {
       final waking = _wakeActive;
-      disconnect(preserveWake: waking);
+      // A TV in network standby keeps answering; wait for the port to close
+      // (really switched off) before the watch connects again.
+      if (_standbyWatch) _seenClosed = false;
+      disconnect(preserveWake: _watchingPower);
       powerState = power;
       notice = waking
           ? 'TV açılıyor…'
@@ -719,7 +745,7 @@ class TVClient extends ChangeNotifier {
 
   bool _probing = false;
   static const _wakeStep = Duration(seconds: 4);
-  static Future<bool> _portOpen(String host, int port) async {
+  static Future<bool> probePort(String host, int port) async {
     try {
       final socket = await Socket.connect(
         host,
@@ -1056,22 +1082,25 @@ class TVClient extends ChangeNotifier {
   Future<void> wake() async {
     final tv = selected;
     if (tv == null) throw StateError('Önce bir TV seç.');
-    final generation = _generation;
-    await ensureNetworkAccess();
-    if (generation != _generation || selected?.storageID != tv.storageID) {
-      return;
-    }
     if (tv.mac.isEmpty) {
       throw StateError(
         "Uyandırma için TV'nin MAC adresi kayıtlı olmalı. TV'ye bir kez açıkken bağlan; otomatik alınamazsa Cihazı düzenle bölümüne etkin Wi-Fi veya Ethernet MAC adresini gir.",
       );
+    }
+    // A connection attempt or address search for the switched-off TV is
+    // still running at launch; it must neither block nor cancel the wake.
+    if (!connected) disconnect(preserveWake: true);
+    final generation = _generation;
+    await ensureNetworkAccess();
+    if (generation != _generation || selected?.storageID != tv.storageID) {
+      return;
     }
     final attempt = ++_wakeAttempt;
     error = null;
     notice = 'TV açılıyor…';
     _emit();
     try {
-      await sendWakePackets(
+      await sendWake(
         tv,
         cancelled: () => generation != _generation || attempt != _wakeAttempt,
       );
@@ -1081,30 +1110,72 @@ class TVClient extends ChangeNotifier {
       rethrow;
     }
     if (generation != _generation || attempt != _wakeAttempt) return;
-    _wakeActive = true;
-    _wakeDeadline = DateTime.now().add(const Duration(seconds: 60));
+    _startPowerWatch(woke: true);
+    _emit();
+  }
+
+  DateTime? _watchStarted, _lastWakeResend;
+
+  /// Connects as soon as the TV answers: after a wake (for a minute, sending
+  /// the wake packet again while a Wi-Fi TV may still be dozing) or, without
+  /// a deadline, while the TV is switched off and the user may turn it on.
+  void _startPowerWatch({required bool woke}) {
     _wakeTimer?.cancel();
-    _wakeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!_wakeActive || _disposed) return;
-      if (DateTime.now().isAfter(_wakeDeadline!)) {
-        disconnect();
-        notice = null;
-        error = 'TV’nin açıldığı doğrulanamadı. Mobil ile TV Açma ayarını, MAC adresini ve ağ bağlantısını kontrol et.';
+    _wakeActive = woke;
+    _standbyWatch = !woke;
+    _seenClosed = true;
+    _probing = false;
+    _watchStarted = DateTime.now();
+    _lastWakeResend = woke ? DateTime.now() : null;
+    _wakeDeadline = woke
+        ? DateTime.now().add(const Duration(seconds: 60))
+        : null;
+    _wakeTimer = Timer.periodic(Duration(seconds: woke ? 1 : 3), (_) {
+      if (!_watchingPower || _disposed) return;
+      if (_standbyWatch && connected && powerState != TVPowerState.standby) {
+        _wakeTimer?.cancel();
+        _wakeTimer = null;
+        _standbyWatch = false;
+        notice = 'TV açıldı ve bağlanıldı.';
         _emit();
         return;
       }
-      if (state == LinkState.disconnected && selected != null && !_probing) {
+      if (_wakeActive && DateTime.now().isAfter(_wakeDeadline!)) {
+        disconnect();
+        notice = null;
+        error = 'TV’nin açıldığı doğrulanamadı. Mobil ile TV Açma ayarını, MAC adresini ve ağ bağlantısını kontrol et.';
+        // A TV that boots later still connects by itself.
+        _startPowerWatch(woke: false);
+        _emit();
+        return;
+      }
+      final current = selected;
+      if (_wakeActive &&
+          current != null &&
+          state == LinkState.disconnected &&
+          DateTime.now().difference(_watchStarted!) <
+              const Duration(seconds: 20) &&
+          DateTime.now().difference(_lastWakeResend!) >=
+              const Duration(seconds: 3)) {
+        // A TV on Wi-Fi can sleep through a single burst.
+        _lastWakeResend = DateTime.now();
+        unawaited(sendWake(current).catchError((_) {}));
+      }
+      if (state == LinkState.disconnected && current != null && !_probing) {
         // A quick port check first: a full connect to a TV that is still
         // booting waits up to its 10 s timeout before the next try.
-        final tv = selected!;
+        final tv = current;
         _probing = true;
         unawaited(
-          _portOpen(tv.host, tv.secure ? 3001 : 3000).then((open) async {
+          portOpen(tv.host, tv.secure ? 3001 : 3000).then((open) async {
+            if (!open) _seenClosed = true;
             if (open &&
-                _wakeActive &&
+                _seenClosed &&
+                _watchingPower &&
                 state == LinkState.disconnected &&
                 selected == tv) {
               _probing = false;
+              if (_standbyWatch) notice = 'TV açıldı, bağlanılıyor…';
               unawaited(connect(tv, fromWake: true));
               return;
             }
@@ -1114,7 +1185,7 @@ class TVClient extends ChangeNotifier {
                 canRecoverTV(tv) &&
                 (last == null ||
                     DateTime.now().difference(last) >
-                        const Duration(seconds: 3))) {
+                        Duration(seconds: _wakeActive ? 3 : 8))) {
               _lastAnnouncedSearch = DateTime.now();
               final pin = await storage.readSecret('cert.${tv.storageID}');
               final moved = pin == null
@@ -1122,7 +1193,7 @@ class TVClient extends ChangeNotifier {
                   : await findAnnouncedAddress(tv, pin).catchError((_) => null);
               if (moved != null &&
                   moved.host != tv.host &&
-                  _wakeActive &&
+                  _watchingPower &&
                   state == LinkState.disconnected &&
                   selected == tv) {
                 notice = 'TV yeni bir ağ adresiyle açıldı; bağlanılıyor…';
@@ -1141,7 +1212,6 @@ class TVClient extends ChangeNotifier {
         );
       }
     });
-    _emit();
   }
 
   @override

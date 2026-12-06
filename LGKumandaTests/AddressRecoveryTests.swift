@@ -234,6 +234,64 @@ final class AddressRecoveryTests: XCTestCase {
         let persisted = try JSONDecoder().decode([Television].self, from: XCTUnwrap(preferences.data(forKey: "televisions")))
         XCTAssertEqual(persisted.first?.host, saved.host, "Saved only after the TV accepts registration")
     }
+    /// The saved TV is switched off: the search finds nothing, which must read as "off" and
+    /// keep watching, so the TV connects when it is turned on with its own remote.
+    @MainActor func testSwitchedOffTVIsWatchedInsteadOfReportedMissing() async throws {
+        let suite = "LGAddressRecoveryTests.\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        var saved = television(name: "Salon", host: "192.168.1.250")
+        saved.mac = "20:30:40:50:60:70"
+        var moved = saved; moved.host = "192.168.1.251"
+        defer { KeychainStore.delete("cert.\(saved.id)") }
+        XCTAssertTrue(KeychainStore.save(pin, account: "cert.\(saved.id)"))
+        preferences.set(try JSONEncoder().encode([saved]), forKey: "televisions")
+        let on = Flag()
+        let client = TVClient(preferences: preferences, identityReader: { _, _ in nil },
+            addressFinder: { _, _ in .notFound },
+            announcedAddressFinder: { _, _ in await on.value ? .found(moved) : .notFound })
+        defer { client.disconnect() }
+        client.connect(to: saved)
+        for _ in 0..<50 where !(client.notice ?? "").contains("kapalı görünüyor") { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(client.notice?.contains("kapalı görünüyor"), true)
+        XCTAssertNil(client.error)
+        await on.set()
+        var followed = false
+        for _ in 0..<120 {
+            if client.selected?.host == moved.host { followed = true; break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(followed, "Turned on, the TV is connected without another tap")
+    }
+    /// Pressing the power key while the launch-time address search still runs: the search
+    /// ending empty-handed must not cancel the wake.
+    @MainActor func testWakeSurvivesTheAddressSearchItInterrupted() async throws {
+        let suite = "LGAddressRecoveryTests.\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        var saved = television(name: "Salon", host: "192.168.1.250")
+        saved.mac = "20:30:40:50:60:70"
+        defer { KeychainStore.delete("cert.\(saved.id)") }
+        XCTAssertTrue(KeychainStore.save(pin, account: "cert.\(saved.id)"))
+        preferences.set(try JSONEncoder().encode([saved]), forKey: "televisions")
+        let searching = Flag(), finish = Flag()
+        let client = TVClient(preferences: preferences, identityReader: { _, _ in nil },
+            addressFinder: { _, _ in
+                await searching.set()
+                while !(await finish.value) { try? await Task.sleep(for: .milliseconds(50)) }
+                return .notFound
+            },
+            announcedAddressFinder: { _, _ in .notFound })
+        defer { client.disconnect() }
+        client.connect(to: saved)
+        for _ in 0..<50 where !(await searching.value) { try await Task.sleep(for: .milliseconds(100)) }
+        client.wake()
+        XCTAssertTrue(client.waking)
+        await finish.set()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(client.waking, "The wake keeps waiting for the TV")
+        XCTAssertNil(client.error)
+    }
     @MainActor func testCancelledRecoveryDoesNotStartAnotherScan() async {
         let saved = television(name: "Salon", host: "192.168.1.3")
         let task = Task { await TVAddressRecovery.find(saved, fingerprint: pin) }
@@ -246,4 +304,9 @@ final class AddressRecoveryTests: XCTestCase {
 private actor Counter {
     private(set) var value = 0
     func add() { value += 1 }
+}
+
+private actor Flag {
+    private(set) var value = false
+    func set() { value = true }
 }

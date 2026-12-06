@@ -267,8 +267,17 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 self.disconnect(); self.notice = nil
                 self.error = "Yerel ağ izni kapalı. Ayarlar'dan Kumanda için Yerel Ağ iznini aç."
             case .notFound, .cancelled:
-                self.disconnect(); self.notice = nil
-                self.error = "Kayıtlı TV ağda bulunamadı. TV'nin açık ve aynı yerel ağda olduğunu kontrol edip yeniden bağlan."
+                // Checked now, not when the search began: the power key may have been
+                // pressed while it ran, and that wake must keep going.
+                if self.waking || self.powerOnWatch != nil { self.resetConnection(); return }
+                // Not on the network is what a switched-off TV looks like: offer the power
+                // key and connect by itself when the TV is turned on.
+                self.resetConnection()
+                self.error = nil
+                self.notice = tv.mac.isEmpty
+                    ? "TV ağda bulunamadı; kapalı olabilir. TV'yi açınca kendiliğinden bağlanır."
+                    : "TV kapalı görünüyor. Açmak için güç tuşuna bas; TV'yi kendi kumandasıyla açarsan da kendiliğinden bağlanır."
+                self.watchForPowerOn(tv, requireClosedFirst: false, timeout: nil)
             }
         }
     }
@@ -650,6 +659,9 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
             return
         }
         wakeTask?.cancel()
+        // A connection attempt or address search for the switched-off TV is still running
+        // at launch; it must neither keep the TV's watch waiting nor cancel the wake.
+        if state != .connected { resetConnection() }
         error = nil
         notice = "TV açılıyor…"
         waking = true
@@ -664,14 +676,11 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 guard let self else { return }
                 self.waking = false
                 guard self.state == .disconnected else { return }
-                if delivery.broadcast, TVAddressRecovery.canRecover(tv) {
-                    // The TV may have woken with a new DHCP address; connecting runs address recovery.
-                    self.connect(to: tv)
-                    self.notice = "TV eski adresinde yanıt vermedi; ağda aranıyor…"
-                } else {
-                    self.notice = nil
-                    self.error = Self.wakeFailure(delivery)
-                }
+                // The watch already asked the network for a moved TV every few seconds. Say what
+                // to check, and keep watching: a TV that boots later still connects by itself.
+                self.notice = nil
+                self.error = Self.wakeFailure(delivery)
+                self.watchForPowerOn(tv, requireClosedFirst: false, timeout: nil)
             }
         }
     }
@@ -690,6 +699,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
             var seenClosed = !requireClosedFirst
             var lastAttempt: ContinuousClock.Instant?
             var lastSearch: ContinuousClock.Instant?
+            var lastWake: ContinuousClock.Instant = .now
             while !Task.isCancelled {
                 guard let client = self, client.selected?.id == tv.id else { return }
                 if client.state == .connected { client.powerOnWatch = nil; return }
@@ -702,6 +712,13 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 guard !Task.isCancelled else { return }
                 if !open {
                     seenClosed = true
+                    // A TV on Wi-Fi can sleep through a single burst: repeat it while it boots.
+                    if client.waking, client.state == .disconnected, ContinuousClock.now - start < .seconds(20),
+                       ContinuousClock.now - lastWake >= .seconds(3) {
+                        lastWake = .now
+                        _ = try? await WakeOnLAN.send(mac: tv.mac, host: tv.host, broadcast: tv.broadcast)
+                        guard !Task.isCancelled else { return }
+                    }
                     if client.state == .disconnected, TVAddressRecovery.canRecover(tv),
                        lastSearch.map({ ContinuousClock.now - $0 > (client.waking ? .seconds(3) : .seconds(8)) }) ?? true,
                        let pin = KeychainStore.read("cert.\(tv.id)") {
@@ -735,9 +752,9 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
     // box is not a fallback for waking the TV.
     nonisolated static func wakeFailure(_ delivery: WakeOnLAN.Delivery) -> String {
         if !delivery.broadcast {
-            return "TV açılmadı. iPhone, uygulamanın ağa yayın (broadcast) paketi göndermesine henüz izin vermiyor; bu izin Apple'ın onayını bekliyor. Paket yalnızca TV'nin son bilinen adresine gidebildi ve kapalı TV bunu genelde almaz. Şimdilik TV'yi kendi kumandasıyla aç."
+            return "TV açılmadı. Uyandırma paketi ağa yayınlanamadı, yalnızca TV'nin son bilinen adresine gitti; kapalı TV bunu genelde almaz. iPhone'un Wi-Fi'a bağlı olduğunu ve Kumanda'nın Yerel Ağ iznini kontrol et."
         }
-        return "Uyandırma paketi gönderildi ama TV 20 saniyede yanıt vermedi. TV'de Mobil ile TV Açma (Wi-Fi ile aç) ayarını ve kayıtlı MAC adresini kontrol et."
+        return "Uyandırma paketi gönderildi ama TV 40 saniyede yanıt vermedi. TV'de Mobil ile TV Açma (Wi-Fi ile aç) ayarını ve kayıtlı MAC adresini kontrol et."
     }
 }
 

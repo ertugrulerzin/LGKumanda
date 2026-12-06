@@ -60,7 +60,7 @@ final class ProtocolTests: XCTestCase {
         XCTAssertNil(WakeOnLAN.networkIdentity(info: ["wifiInfo": ["macAddress": "00:00:00:00:00:00"]], status: [:], host: "192.168.5.40"))
     }
     @MainActor func testWakeFailureNamesTheBlockedBroadcast() {
-        XCTAssertTrue(TVClient.wakeFailure(.init(unicast: true, broadcast: false)).contains("broadcast"))
+        XCTAssertTrue(TVClient.wakeFailure(.init(unicast: true, broadcast: false)).contains("yayınlanamadı"))
         XCTAssertTrue(TVClient.wakeFailure(.init(unicast: true, broadcast: true)).contains("Mobil ile TV Açma"))
     }
     func testWakeTargetsIncludeUnicastAndMatchingSubnetBroadcastOnly() throws {
