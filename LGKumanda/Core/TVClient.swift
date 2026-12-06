@@ -586,8 +586,10 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
         televisions[index].deviceUUID = deviceUUID
         selected = televisions[index]
     }
+    /// Re-read on every connection, not only the first: a MAC saved from the inactive
+    /// network card (or before the TV moved from cable to Wi-Fi) would never wake it.
     private func captureWakeIdentity(token: UUID) async {
-        guard generation == token, let tv = selected, tv.mac.isEmpty else { return }
+        guard generation == token, let tv = selected else { return }
         var identity: (mac: String, broadcast: String?)?
         if let info = try? await request("com.webos.service.connectionmanager/getinfo"), generation == token {
             let status = (try? await request("com.webos.service.connectionmanager/getStatus")) ?? [:]
@@ -596,10 +598,11 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
         // Some firmware lists no usable MAC; the TV's DIAL reply names the one that wakes it.
         if identity == nil, generation == token, let mac = await probeWakeMAC(tv.host) { identity = (mac, nil) }
         guard generation == token, selected?.id == tv.id, let identity,
-              let index = televisions.firstIndex(where: { $0.id == tv.id }), televisions[index].mac.isEmpty else { return }
+              let index = televisions.firstIndex(where: { $0.id == tv.id }) else { return }
         var updated = televisions[index]
         updated.mac = identity.mac
         if updated.broadcast == "255.255.255.255", let broadcast = identity.broadcast { updated.broadcast = broadcast }
+        guard updated != televisions[index] else { return }
         televisions[index] = updated
         selected = updated
     }

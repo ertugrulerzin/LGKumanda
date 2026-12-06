@@ -41,7 +41,10 @@ enum WakeOnLAN {
     static func targets(host: String, broadcast: String, subnets: [LocalSubnet]) throws -> [String] {
         guard TVProtocol.validHost(host), LocalSubnet.number(broadcast) != nil,
               broadcast == "255.255.255.255" || TVProtocol.validHost(broadcast) else { throw Failure.invalidAddress }
-        let addresses = [host] + subnets.filter { $0.contains(host) }.compactMap(\.broadcast) + [broadcast]
+        // Every Wi-Fi subnet's broadcast, not only the one holding the saved address: the TV may
+        // have come back elsewhere. The /24 guess covers a phone whose mask could not be read.
+        let guess = LocalSubnet(address: host, mask: "255.255.255.0").broadcast
+        let addresses = [host] + subnets.compactMap(\.broadcast) + [guess, broadcast].compactMap { $0 }
         return addresses.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
     /// What actually left the phone. Without Apple's multicast entitlement iOS rejects
@@ -61,6 +64,10 @@ enum WakeOnLAN {
         var enabled: Int32 = 1
         // An iPhone without the multicast entitlement can still send unicast.
         _ = setsockopt(descriptor, SOL_SOCKET, SO_BROADCAST, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
+        // With mobile data on, iOS may route 255.255.255.255 to the cellular interface;
+        // the wake packet must leave over Wi-Fi.
+        var wifi = UInt32(if_nametoindex("en0"))
+        if wifi != 0 { _ = setsockopt(descriptor, IPPROTO_IP, IP_BOUND_IF, &wifi, socklen_t(MemoryLayout.size(ofValue: wifi))) }
         var delivery = Delivery()
         for attempt in 0..<3 {
             try Task.checkCancellation()

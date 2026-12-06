@@ -63,9 +63,12 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(TVClient.wakeFailure(.init(unicast: true, broadcast: false)).contains("yayınlanamadı"))
         XCTAssertTrue(TVClient.wakeFailure(.init(unicast: true, broadcast: true)).contains("Mobil ile TV Açma"))
     }
-    func testWakeTargetsIncludeUnicastAndMatchingSubnetBroadcastOnly() throws {
+    func testWakeTargetsIncludeUnicastAndEveryWiFiBroadcast() throws {
         let subnets = [LocalSubnet(address: "192.168.5.10", mask: "255.255.252.0"), LocalSubnet(address: "10.0.0.2", mask: "255.255.255.0")]
-        XCTAssertEqual(try WakeOnLAN.targets(host: "192.168.5.40", broadcast: "255.255.255.255", subnets: subnets), ["192.168.5.40", "192.168.7.255", "255.255.255.255"])
+        XCTAssertEqual(try WakeOnLAN.targets(host: "192.168.5.40", broadcast: "255.255.255.255", subnets: subnets),
+                       ["192.168.5.40", "192.168.7.255", "10.0.0.255", "192.168.5.255", "255.255.255.255"])
+        XCTAssertEqual(try WakeOnLAN.targets(host: "192.168.1.9", broadcast: "255.255.255.255", subnets: []),
+                       ["192.168.1.9", "192.168.1.255", "255.255.255.255"])
         XCTAssertThrowsError(try WakeOnLAN.targets(host: "192.168.5.40", broadcast: "8.8.8.8", subnets: subnets))
         XCTAssertThrowsError(try WakeOnLAN.targets(host: "8.8.8.8", broadcast: "255.255.255.255", subnets: subnets))
         XCTAssertNil(LocalSubnet(address: "192.168.5.10", mask: "255.0.255.0").broadcast)
