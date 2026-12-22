@@ -109,3 +109,6 @@ Kaldığımız yer ve sıradaki işler. Yeni oturumda önce bunu oku.
 - Testler: iOS 83 (2 yeni), Flutter 57 (3 yeni, test/power_watch_test.dart). Gerçek TV'de denenmedi (bu oturumda yerel ağ erişimi verilmedi).
 - 6 Aralık: 1.2 (32) incelemeye gönderildi (review submission 73183b81-…, WAITING_FOR_REVIEW). Kullanıcı kapalı TV açma düzeltmesini gerçek TV ile doğruladı.
 - iPhone yine açmadı (kullanıcı, 6 Aralık). 1.2 (33): iOS her bağlantıda etkin ağ kartının MAC adresini yeniden okuyup kaydeder (önceden yalnız boşsa); uyandırma soketi IP_BOUND_IF ile en0'a bağlı (mobil veri açıkken yayın hücresele gitmesin); tüm Wi-Fi alt ağ yayınları + /24 tahmini. MacBook Pro'daki çalışan kayıt: MAC D0:CD:BF:5D:FB:9A, IP 192.168.1.9.
+
+## 22 Aralık 2026 — 1.2 (32) yayında
+- 1.2 (32) PENDING_DEVELOPER_RELEASE iken kullanıcı isteğiyle yayınlandı (READY_FOR_SALE). Build 33 (iPhone Wi-Fi uyandırma düzeltmesi) mağazada yok; sonraki sürümle (1.2.1/1.3) gönderilecek.
