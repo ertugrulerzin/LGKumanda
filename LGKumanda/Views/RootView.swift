@@ -8,11 +8,11 @@ struct RootView: View {
     @State private var tab = 0
     var body: some View {
         TabView(selection: $tab) {
-            RemoteView(openDevices: { tab = 3 }).adBanner().tabItem { Label("Kumanda", systemImage: "appletvremote.gen4") }.tag(0)
-            LibraryView(kind: .apps).adBanner().tabItem { Label("Uygulamalar", systemImage: "square.grid.2x2") }.tag(1)
-            LibraryView(kind: .channels).adBanner().tabItem { Label("Kanallar", systemImage: "tv") }.tag(2)
+            RemoteView(openDevices: { tab = 3 }).tabItem { Label("Kumanda", systemImage: "appletvremote.gen4") }.tag(0)
+            LibraryView(kind: .apps, ad: true).tabItem { Label("Uygulamalar", systemImage: "square.grid.2x2") }.tag(1)
+            LibraryView(kind: .channels, ad: true).tabItem { Label("Kanallar", systemImage: "tv") }.tag(2)
             KeyboardView(isSheet: false).tabItem { Label("Klavye", systemImage: "keyboard") }.tag(4)
-            DevicesView().adBanner().tabItem { Label("Cihazlar", systemImage: "wifi") }.tag(3)
+            DevicesView().tabItem { Label("Cihazlar", systemImage: "wifi") }.tag(3)
         }
         .alert("İşlem tamamlanamadı", isPresented: Binding(get: { client.error != nil }, set: { if !$0 { client.error = nil } })) {
             Button("Tamam", role: .cancel) { client.error = nil }
@@ -64,7 +64,7 @@ struct PressStyle: ButtonStyle {
 }
 
 /// One screen with the keys used every day; everything else is one tap away in "Daha fazla".
-/// The pad shrinks to keep the screen from scrolling; only very large text sizes scroll.
+/// The pad shrinks to the room left above the ad banner; only very large text sizes scroll.
 struct RemoteView: View {
     @EnvironmentObject private var client: TVClient
     @EnvironmentObject private var box: BoxClient
@@ -78,6 +78,9 @@ struct RemoteView: View {
     @State private var target: RemoteTarget = .tv
     @State private var switching = false
     @State private var addingBox = false
+    @State private var diameter: CGFloat = 212
+    @State private var available: CGFloat = 0
+    @State private var used: CGFloat = 0
     private var connected: Bool { client.state == .connected }
     private var powerTitle: String { client.waking ? "Açılıyor…" : connected ? "Kapat" : "Aç" }
     private var keysAvailable: Bool { client.pointerReady || box.handles(foregroundAppID: client.foregroundAppID) }
@@ -88,13 +91,19 @@ struct RemoteView: View {
     }
     var body: some View {
         NavigationStack {
-            ViewThatFits(in: .vertical) {
-                page(diameter: 212)
-                page(diameter: 184)
-                page(diameter: 156)
-                ScrollView { page(diameter: 184) }
+            // Measured, not guessed: the ad banner arrives after the first layout and takes space
+            // from the bottom, so the pad is resized to what is really left. Only if the smallest
+            // pad still does not fit does the page scroll; nothing ever sits under the banner.
+            GeometryReader { outer in
+                ScrollView {
+                    page(diameter: diameter)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { used = $0; fit() }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: outer.size.height, initial: true) { _, height in available = height; fit() }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // Inside the navigation stack, so the page above knows the room the banner takes.
+            .adBanner()
             .background(Theme.background)
             .navigationTitle("Kumanda")
             .navigationBarTitleDisplayMode(.inline)
@@ -135,6 +144,12 @@ struct RemoteView: View {
                 Button("TV'yi kapat", role: .destructive) { client.powerOff() }
             }
         }
+    }
+    /// The page grows or shrinks one-for-one with the pad, so one step lands on the right size.
+    private func fit() {
+        guard available > 0, used > 0 else { return }
+        let target = min(212, max(150, (diameter + available - used).rounded(.down)))
+        if abs(target - diameter) >= 1 { diameter = target }
     }
     private func page(diameter: CGFloat) -> some View {
         VStack(spacing: 12) {

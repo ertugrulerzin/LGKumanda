@@ -11,6 +11,8 @@ struct LibraryView: View {
     @EnvironmentObject private var shortcuts: ShortcutStore
     @Environment(\.dismiss) private var dismiss
     let kind: LibraryKind
+    /// Shows the ad banner; only the Apps and Channels tabs, never the inputs sheet.
+    var ad = false
     @State private var search = ""
     @State private var loading = false
     @State private var operationError: String?
@@ -53,6 +55,7 @@ struct LibraryView: View {
                     }
                 }
             }
+            .adBanner(ad)
             .navigationTitle(kind.title)
             .alert("İşlem tamamlanamadı", isPresented: Binding(get: { operationError != nil }, set: { if !$0 { operationError = nil } })) {
                 Button("Tamam", role: .cancel) { operationError = nil }

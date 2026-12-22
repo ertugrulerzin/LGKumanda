@@ -69,7 +69,23 @@ import UserMessagingPlatform
 struct AdBanner: View {
     @ObservedObject private var ads = AdsManager.shared
     @State private var loaded = false
+    #if DEBUG
+    /// UI tests: a stand-in banner that appears late, like a real ad, to check nothing ends up under it.
+    @State private var fakeShown = false
+    private static let fakeAd = ProcessInfo.processInfo.environment["UITEST_FAKE_AD"] != nil
+    #endif
     var body: some View {
+        #if DEBUG
+        if Self.fakeAd {
+            Color.orange.frame(height: fakeShown ? 62 : 0)
+                .accessibilityElement().accessibilityLabel("Reklam").accessibilityIdentifier("fakeAd")
+                .task { try? await Task.sleep(for: .seconds(2)); fakeShown = true }
+        } else { real }
+        #else
+        real
+        #endif
+    }
+    @ViewBuilder private var real: some View {
         if ads.ready, let unit = AdsManager.bannerUnitID {
             GeometryReader { proxy in
                 let size = currentOrientationAnchoredAdaptiveBanner(width: proxy.size.width)
@@ -109,7 +125,8 @@ private struct BannerContainer: UIViewRepresentable {
 
 extension View {
     /// Adds the banner at the bottom of a tab, above the tab bar.
-    func adBanner() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) { AdBanner() }
+    /// Apply inside the tab's NavigationStack: outside it the content never learns the banner's height.
+    func adBanner(_ shown: Bool = true) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { if shown { AdBanner() } }
     }
 }

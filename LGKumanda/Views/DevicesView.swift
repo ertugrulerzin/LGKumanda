@@ -144,6 +144,7 @@ struct DevicesView: View {
                         .accessibilityIdentifier("appVersion")
                 }
             }
+            .adBanner()
             .navigationTitle("Cihazlar")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Televizyon ekle") } }
             .sheet(isPresented: $adding) { DeviceEditor() }

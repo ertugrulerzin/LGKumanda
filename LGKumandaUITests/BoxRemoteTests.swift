@@ -27,8 +27,8 @@ final class BoxRemoteTests: XCTestCase {
         XCTAssertTrue(app.buttons["boxDigit0"].exists)
         app.swipeUp()
         XCTAssertTrue(app.buttons["boxSettings"].waitForExistence(timeout: 3))
-        let done = app.navigationBars["Tivibu"].buttons["Bitti"]
-        if done.exists { done.tap() } else { app.swipeDown() }
+        let done = app.buttons["Bitti"].firstMatch
+        if done.waitForExistence(timeout: 2) { done.tap() } else { app.swipeDown() }
         XCTAssertTrue(app.buttons["remoteTarget.tv"].waitForExistence(timeout: 3))
         app.buttons["remoteTarget.tv"].tap()
         XCTAssertFalse(app.buttons["boxDigit1"].exists)
