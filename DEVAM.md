@@ -112,3 +112,4 @@ Kaldığımız yer ve sıradaki işler. Yeni oturumda önce bunu oku.
 
 ## 22 Aralık 2026 — 1.2 (32) yayında
 - 1.2 (32) PENDING_DEVELOPER_RELEASE iken kullanıcı isteğiyle yayınlandı (READY_FOR_SALE). Build 33 (iPhone Wi-Fi uyandırma düzeltmesi) mağazada yok; sonraki sürümle (1.2.1/1.3) gönderilecek.
+- 22 Aralık: arayüz sadeleştirildi (tek ekran kumanda, "Daha fazla" sayfası, kutuya uygulama açma: RemoteAppLinkLaunchRequest alan 90, Ara 84, Tüm uygulamalar 284). Henüz yüklenmedi; build 33 düzeltmesiyle birlikte bir sonraki sürümde gidecek.

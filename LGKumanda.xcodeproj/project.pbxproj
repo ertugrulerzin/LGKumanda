@@ -21,6 +21,7 @@
 		3B945621BDEE9CF833779DD6 /* WakeOnLAN.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24B3D5B2401B6DD45C77E642 /* WakeOnLAN.swift */; };
 		3D718F5871FD5C7C7B8C284B /* WebVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C172EC879F4E0F59762FDF1 /* WebVideo.swift */; };
 		3E205B714E01287BD46146D6 /* WebVideoSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEDB94840A944FDD61623627 /* WebVideoSheet.swift */; };
+		40E93058823CE9626389D30D /* RemoteLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E3071EDC13A45317770799 /* RemoteLayoutTests.swift */; };
 		41C718858F7AFFB0777A2DFC /* PhoneBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F432E84BEC25AB5FB920DB8D /* PhoneBrowserTests.swift */; };
 		4416E7EF6944F010B71E0B24 /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D0CC22268C3F4C6A2C4A9A /* ScreenshotTests.swift */; };
 		5A182C752D7993BCBE86F25D /* TrackpadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8214599D0C6E5600A6246A0F /* TrackpadView.swift */; };
@@ -62,6 +63,7 @@
 		E7251C2E4F3B16DEA8EA9A26 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8684CA02FB86C77877C10FA8 /* LibraryView.swift */; };
 		EACDD33B32664AA19A58DAC6 /* BoxSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F91E2A1C787CD0241665E7C /* BoxSetupView.swift */; };
 		ED2894E7A7B81FCF35B2735D /* LiveTVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B4248E71432B6A6DE64F43 /* LiveTVTests.swift */; };
+		F434875EAB0770341CAFBEA2 /* MoreKeysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FA732E7991B63495796CAA /* MoreKeysView.swift */; };
 		F9502B73347078C5EEFE9425 /* BoxLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B0B08207864C3A929E75BF /* BoxLiveTests.swift */; };
 		F9561C27A440C5F2208761B6 /* BoxConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C196E1EC0C6666A07590C8AB /* BoxConnection.swift */; };
 /* End PBXBuildFile section */
@@ -84,6 +86,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		05E3071EDC13A45317770799 /* RemoteLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteLayoutTests.swift; sourceTree = "<group>"; };
 		0A60F63D4E8D339FF77D25E5 /* TVDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVDiscovery.swift; sourceTree = "<group>"; };
 		0D71F0239B138BBCB79DD117 /* TVReachability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVReachability.swift; sourceTree = "<group>"; };
 		0D8C4826C88150E595C3CE25 /* ShortcutViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutViews.swift; sourceTree = "<group>"; };
@@ -118,6 +121,7 @@
 		8684CA02FB86C77877C10FA8 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		8824910ED5A5787B4F050D4D /* LocalSubnet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSubnet.swift; sourceTree = "<group>"; };
 		91F6CD04CEF15E33C04BF278 /* BoxRemoteSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxRemoteSession.swift; sourceTree = "<group>"; };
+		93FA732E7991B63495796CAA /* MoreKeysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreKeysView.swift; sourceTree = "<group>"; };
 		93FFEAA8DB27C116318A66E5 /* BoxCertificate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxCertificate.swift; sourceTree = "<group>"; };
 		9923D4E9CA5623D4F5AD2941 /* NavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationTests.swift; sourceTree = "<group>"; };
 		A240A1CCE44649993423D013 /* BoxProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxProtocolTests.swift; sourceTree = "<group>"; };
@@ -190,6 +194,7 @@
 				A9823705F61465DD5CFFBF99 /* DevicesView.swift */,
 				ECD35A1380DCCF6015F19FC0 /* KeyboardView.swift */,
 				8684CA02FB86C77877C10FA8 /* LibraryView.swift */,
+				93FA732E7991B63495796CAA /* MoreKeysView.swift */,
 				159A8A03F3DD884FACEEDD6D /* PhoneBrowserView.swift */,
 				F08A3C71907CF5EA7B5F8192 /* RootView.swift */,
 				0D8C4826C88150E595C3CE25 /* ShortcutViews.swift */,
@@ -243,6 +248,7 @@
 				370A8AC7F28264843AF33072 /* BoxRemoteTests.swift */,
 				9923D4E9CA5623D4F5AD2941 /* NavigationTests.swift */,
 				F432E84BEC25AB5FB920DB8D /* PhoneBrowserTests.swift */,
+				05E3071EDC13A45317770799 /* RemoteLayoutTests.swift */,
 				E5D0CC22268C3F4C6A2C4A9A /* ScreenshotTests.swift */,
 			);
 			path = LGKumandaUITests;
@@ -441,6 +447,7 @@
 				E7251C2E4F3B16DEA8EA9A26 /* LibraryView.swift in Sources */,
 				0CF6070CDF51649B9661AB01 /* LocalSubnet.swift in Sources */,
 				6FEF3D39F1003C43FDBA8574 /* Models.swift in Sources */,
+				F434875EAB0770341CAFBEA2 /* MoreKeysView.swift in Sources */,
 				3A1E30C0EDC55B4044D35119 /* PhoneBrowserView.swift in Sources */,
 				7D2656882BC4D130DC6E7180 /* ProtoWire.swift in Sources */,
 				64E6DBA7183D9748A4B83D88 /* RootView.swift in Sources */,
@@ -468,6 +475,7 @@
 				16D2598ADBE0428D5D90AB45 /* BoxRemoteTests.swift in Sources */,
 				8E87E118B6CEDB36088FA04A /* NavigationTests.swift in Sources */,
 				41C718858F7AFFB0777A2DFC /* PhoneBrowserTests.swift in Sources */,
+				40E93058823CE9626389D30D /* RemoteLayoutTests.swift in Sources */,
 				4416E7EF6944F010B71E0B24 /* ScreenshotTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

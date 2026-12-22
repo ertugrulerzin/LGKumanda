@@ -1,7 +1,7 @@
 import XCTest
 
 final class BoxRemoteTests: XCTestCase {
-    /// A paired box gets its own tab next to TV; the box remote keeps the number pad visible.
+    /// A paired box gets its own tab next to TV; the box remote fits on one screen.
     func testTivibuRemoteLayout() {
         let app = XCUIApplication()
         // Seed a paired box (TEST-NET address, never reachable) through the defaults argument domain.
@@ -12,14 +12,24 @@ final class BoxRemoteTests: XCTestCase {
         XCTAssertTrue(app.buttons["remoteTarget.add"].exists)
         boxTab.tap()
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "box-tab"; shot.lifetime = .keepAlways; add(shot)
-        XCTAssertTrue(app.buttons["boxSettings"].waitForExistence(timeout: 3) || app.staticTexts["boxStatus"].exists)
-        app.swipeUp()
+        // Everyday keys fit on one screen; numbers and settings are in "Daha fazla".
+        XCTAssertTrue(app.staticTexts["boxStatus"].waitForExistence(timeout: 3) || app.otherElements["boxStatus"].exists)
+        XCTAssertTrue(app.buttons["boxPlayPause"].isHittable)
+        XCTAssertTrue(app.buttons["boxApps"].isHittable)
+        app.buttons["boxApps"].tap()
+        XCTAssertTrue(app.buttons["boxApp.YouTube"].waitForExistence(timeout: 3))
+        app.navigationBars["Uygulamalar"].buttons["Bitti"].tap()
+        app.buttons["boxMore"].tap()
         XCTAssertTrue(app.buttons["boxDigit1"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["boxDigit0"].exists)
-        XCTAssertTrue(app.buttons["boxPlayPause"].exists)
         app.buttons["boxDigit1"].tap()
         XCTAssertTrue(app.staticTexts["boxTypedChannel"].label.contains("1"))
-        app.swipeDown()
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["boxDigit0"].exists)
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["boxSettings"].waitForExistence(timeout: 3))
+        let done = app.navigationBars["Tivibu"].buttons["Bitti"]
+        if done.exists { done.tap() } else { app.swipeDown() }
+        XCTAssertTrue(app.buttons["remoteTarget.tv"].waitForExistence(timeout: 3))
         app.buttons["remoteTarget.tv"].tap()
         XCTAssertFalse(app.buttons["boxDigit1"].exists)
     }

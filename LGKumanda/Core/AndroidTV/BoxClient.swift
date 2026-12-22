@@ -368,6 +368,28 @@ import Security
     nonisolated static func channelDigits(_ number: String) -> [Int] {
         number.compactMap { $0.wholeNumberValue }.filter { (0...9).contains($0) }.prefix(5).map { 7 + $0 }
     }
+    /// Opens an app on the box by its link, connecting first if needed. Queued after keys.
+    @discardableResult func launch(link: String) -> Bool {
+        guard box?.paired == true, enabled else { return false }
+        let previous = keyTask
+        let token = generation
+        keyTask = Task { [weak self] in
+            await previous?.value
+            guard let self, self.generation == token, self.enabled, !Task.isCancelled else { return }
+            guard await self.connect(), let remote = self.remote else {
+                guard self.generation == token, !Task.isCancelled else { return }
+                self.onCommandError?(self.statusText)
+                return
+            }
+            guard self.generation == token, !Task.isCancelled else { return }
+            guard self.remoteSession.supportsAppLinks else {
+                self.onCommandError?("Kutu Wi-Fi ile uygulama açmayı desteklemiyor. Kutunun ana sayfasından aç.")
+                return
+            }
+            remote.send(BoxRemoteSession.appLink(link))
+        }
+        return true
+    }
     /// Sends an Android key code to the box, connecting first if needed.
     @discardableResult func send(code: Int) -> Bool {
         let previous = keyTask

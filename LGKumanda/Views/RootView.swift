@@ -63,14 +63,16 @@ struct PressStyle: ButtonStyle {
     }
 }
 
+/// One screen with the keys used every day; everything else is one tap away in "Daha fazla".
+/// The pad shrinks to keep the screen from scrolling; only very large text sizes scroll.
 struct RemoteView: View {
     @EnvironmentObject private var client: TVClient
     @EnvironmentObject private var box: BoxClient
     let openDevices: () -> Void
-    @State private var mode = 0
-    @State private var keyboard = false
+    @AppStorage("remote.touchMode") private var touchMode = false
     @State private var sources = false
     @State private var powerOff = false
+    @State private var more = false
     @State private var editingShortcuts = false
     @State private var hdmiHelp = false
     @State private var target: RemoteTarget = .tv
@@ -79,61 +81,37 @@ struct RemoteView: View {
     private var connected: Bool { client.state == .connected }
     private var powerTitle: String { client.waking ? "Açılıyor…" : connected ? "Kapat" : "Aç" }
     private var keysAvailable: Bool { client.pointerReady || box.handles(foregroundAppID: client.foregroundAppID) }
+    private var mediaAvailable: Bool { client.controlContext == .television || keysAvailable }
+    private var boxShown: UUID? {
+        if case .box(let id) = target, box.pairedBoxes.contains(where: { $0.id == id }) { return id }
+        return nil
+    }
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 22) {
-                    connection
-                    ShortcutStrip()
-                    if let notice = client.notice {
-                        HStack(alignment: .top) {
-                            Image(systemName: "info.circle")
-                            Text(notice).font(.footnote)
-                            Spacer(minLength: 0)
-                            Button { client.notice = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Bilgiyi kapat")
-                        }.foregroundStyle(.secondary)
-                    }
-                    if connected, target == .tv, let input = client.activeInputWithoutSimplink, !box.isLinked(foregroundAppID: client.foregroundAppID) {
-                        Button { hdmiHelp = true } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "exclamationmark.triangle")
-                                Text("\(input.title) girişindeki cihaz HDMI-CEC listesinde görünmüyor. Yön ve OK tuşları bu kutuya ulaşmayabilir. Kutuyu Wi-Fi ile kumanda etmek için dokun.")
-                                    .font(.footnote).multilineTextAlignment(.leading)
-                                Spacer(minLength: 0)
-                            }.foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
-                        }.buttonStyle(.plain).accessibilityIdentifier("simplinkWarning")
-                    }
-                    targetPicker
-                    HStack(spacing: 12) {
-                        // The box ignores power keys over Wi-Fi, so the power key belongs to the TV tab.
-                        if target == .tv {
-                            RemoteButton(title: powerTitle, symbol: "power", color: Theme.accent) {
-                                if connected { powerOff = true } else { client.wake() }
-                            }.disabled(client.waking).accessibilityIdentifier("tvPower")
-                        }
-                        RemoteButton(title: "Giriş", symbol: "rectangle.on.rectangle") { sources = true }.disabled(!connected)
-                        RemoteButton(title: "Klavye", symbol: "keyboard") { keyboard = true }.disabled(!connected)
-                    }
-                    if target != .tv {
-                        Text("Kutu Wi-Fi'den kapatılamaz; kapatmak için kutunun kendi kumandasını kullan. TV'yi TV sekmesinden açıp kapatabilirsin.")
-                            .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if case .box(let id) = target, box.pairedBoxes.contains(where: { $0.id == id }) {
-                        BoxRemoteView(id: id)
-                    } else {
-                        tvRemote
-                    }
-                    Text("Akıllı TV'ler için bağımsız kumanda.").font(.footnote).foregroundStyle(.secondary).padding(.bottom, 12)
-                }
-                .padding(.horizontal, 20).padding(.top, 8)
-                .frame(maxWidth: 520).frame(maxWidth: .infinity)
+            ViewThatFits(in: .vertical) {
+                page(diameter: 212)
+                page(diameter: 184)
+                page(diameter: 156)
+                ScrollView { page(diameter: 184) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.background)
             .navigationTitle("Kumanda")
+            .navigationBarTitleDisplayMode(.inline)
             .onAppear { followTV() }
             .onChange(of: client.foregroundAppID) { _, _ in followTV() }
             .onChange(of: box.boxes) { _, _ in followTV() }
             .toolbar {
+                if boxShown == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { touchMode.toggle() } label: {
+                            Image(systemName: touchMode ? "dpad" : "hand.point.up.left")
+                        }
+                        .accessibilityLabel(touchMode ? "Yön tuşlarına geç" : "Dokunmatik yüzeye geç")
+                        .accessibilityIdentifier("touchModeToggle")
+                        .disabled(!connected)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { editingShortcuts = true } label: { Image(systemName: "star") }
                         .accessibilityLabel("Kısayolları düzenle").disabled(client.selected == nil)
@@ -143,23 +121,76 @@ struct RemoteView: View {
                         Picker("Kanal ve medya tuşları", selection: $client.controlMode) {
                             ForEach(ControlMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }
+                        Button("TV kutusu ekle", systemImage: "plus") { addingBox = true }
                         Button("HDMI kutusu yardımı") { hdmiHelp = true }
                     } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Kontrol hedefi")
                 }
             }
-            .sheet(isPresented: $keyboard) { KeyboardView() }
             .sheet(isPresented: $sources) { LibraryView(kind: .inputs) }
             .sheet(isPresented: $editingShortcuts) { ShortcutEditor() }
             .sheet(isPresented: $hdmiHelp) { HDMIHelpView() }
+            .sheet(isPresented: $addingBox) { BoxSetupView() }
+            .sheet(isPresented: $more) { TVMoreKeysView().presentationDetents([.medium, .large]) }
             .confirmationDialog("Televizyon kapatılsın mı?", isPresented: $powerOff, titleVisibility: .visible) {
-                Button("TV'yi kapat", role: .destructive) {
-                    client.powerOff()
-                }
+                Button("TV'yi kapat", role: .destructive) { client.powerOff() }
             }
         }
     }
-    /// TV | box | box | + tabs. Each paired Android TV box gets its own tab, named after its TV input;
-    /// picking a box also puts the TV on that box's input. "+" adds another box.
+    private func page(diameter: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            connection
+            if !box.pairedBoxes.isEmpty { targetPicker }
+            banner
+            if let id = boxShown {
+                BoxRemoteView(id: id, diameter: diameter)
+            } else {
+                ShortcutStrip()
+                tvRemote(diameter: diameter)
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+        .frame(maxWidth: 520).frame(maxWidth: .infinity)
+    }
+
+    // MARK: Header
+
+    private var connection: some View {
+        Button(action: openDevices) {
+            HStack(spacing: 10) {
+                Circle().fill(connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(client.selected?.name ?? "Televizyonunu ekle").font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                    Text(client.selected == nil ? "Aynı Wi-Fi üzerinden bağlan" : client.connectionLabel + (connected ? " · " + client.controlLabel : ""))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if client.state == .connecting || client.state == .pairing { ProgressView() }
+                else { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 14).frame(minHeight: 50)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }.buttonStyle(.plain).accessibilityIdentifier("connectionCard")
+    }
+    /// One short line at most; the HDMI warning opens its help.
+    @ViewBuilder private var banner: some View {
+        if let notice = client.notice {
+            HStack(spacing: 8) {
+                Image(systemName: "info.circle")
+                Text(notice).font(.footnote).lineLimit(2)
+                Spacer(minLength: 0)
+                Button { client.notice = nil } label: { Image(systemName: "xmark").frame(width: 32, height: 32) }.accessibilityLabel("Bilgiyi kapat")
+            }.foregroundStyle(.secondary)
+        } else if connected, boxShown == nil, let input = client.activeInputWithoutSimplink, !box.isLinked(foregroundAppID: client.foregroundAppID) {
+            Button { hdmiHelp = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle")
+                    Text("\(input.title): tuşlar kutuya ulaşmayabilir. Wi-Fi ile kumanda için dokun.").font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }.foregroundStyle(.orange)
+            }.buttonStyle(.plain).accessibilityIdentifier("simplinkWarning")
+        }
+    }
+    /// TV | box | box | + tabs, shown once a box is paired. Picking a box also puts the TV on that box's input.
     private var targetPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -170,9 +201,8 @@ struct RemoteView: View {
                     }
                 }
                 Button { addingBox = true } label: {
-                    Label(box.pairedBoxes.isEmpty ? "TV kutusu ekle" : "Ekle", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).frame(minHeight: 40)
+                    Image(systemName: "plus").font(.subheadline.weight(.semibold))
+                        .frame(width: 40, height: 36)
                         .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 }
                 .foregroundStyle(Theme.accent)
@@ -180,13 +210,12 @@ struct RemoteView: View {
                 .accessibilityIdentifier("remoteTarget.add")
             }
         }
-        .sheet(isPresented: $addingBox) { BoxSetupView() }
     }
     private func targetChip(_ title: String, symbol: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.semibold)).lineLimit(1)
-                .padding(.horizontal, 16).frame(minHeight: 40)
+                .padding(.horizontal, 14).frame(minHeight: 36)
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .background(selected ? Theme.accent : Theme.surface, in: Capsule())
         }
@@ -222,121 +251,55 @@ struct RemoteView: View {
             do { try await client.switchInput(input) } catch { client.error = error.localizedDescription }
         }
     }
-    private var tvRemote: some View {
-        VStack(spacing: 22) {
-                    VStack(spacing: 18) {
-                        Picker("Kontrol biçimi", selection: $mode) {
-                            Text("Yön tuşları").tag(0)
-                            Text("Dokunmatik").tag(1)
-                        }.pickerStyle(.segmented)
-                        if mode == 1 {
-                            if client.isHDMIActive { Text("HDMI: işaretçisiz gezinme").font(.caption).foregroundStyle(.secondary) }
-                            else { PointerModePicker() }
-                        }
-                        ViewThatFits(in: .horizontal) {
-                                navigationCluster(diameter: 212)
-                                navigationCluster(diameter: 180)
-                        }.frame(maxWidth: .infinity)
-                        HStack(spacing: 12) {
-                            RemoteButton(title: "Geri", symbol: "arrow.uturn.backward") { client.key(.back) }
-                            RemoteButton(title: "TV ana ekranı", symbol: "house", prominent: true) { client.key(.home) }
-                            RemoteButton(title: "Ayarlar", symbol: "gearshape") { client.key(.settings) }
-                        }.disabled(!keysAvailable)
-                    }.disabled(!connected)
-                    HStack(spacing: 12) {
-                        RemoteButton(title: client.muted ? "Sesi aç" : "Sessiz", symbol: client.muted ? "speaker.slash.fill" : "speaker.wave.2") {
-                            client.command("audio/setMute", ["mute": !client.muted])
-                        }
-                        RemoteButton(title: "Rehber", symbol: "list.bullet.rectangle") { client.key(.guide) }.disabled(!keysAvailable)
-                    }.disabled(!connected)
-                    extraControls.disabled(!connected)
-        }
-    }
-    private var connection: some View {
-        Button(action: openDevices) {
-            HStack(spacing: 12) {
-                Image(systemName: "tv").font(.title2).foregroundStyle(Theme.accent)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(client.selected?.name ?? "Televizyonunu ekle").font(.headline).foregroundStyle(.primary)
-                    HStack(spacing: 6) {
-                        Circle().fill(connected ? Color.green : Color.secondary).frame(width: 6, height: 6)
-                        Text(client.selected == nil ? "Aynı Wi-Fi üzerinden bağlan" : client.connectionLabel + (connected ? " · " + client.controlLabel : "")).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if client.state == .connecting || client.state == .pairing { ProgressView() }
-                else { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
-            }.padding(16).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-        }.buttonStyle(.plain)
-    }
-    private func navigationCluster(diameter: CGFloat) -> some View {
-        HStack(spacing: 12) {
-            rocker(title: "SES", value: client.volume.map(String.init) ?? "—", plus: "plus", minus: "minus",
-                   increase: { client.command("audio/volumeUp") }, decrease: { client.command("audio/volumeDown") }).frame(width: 56)
-            if mode == 0 { DirectionPad(diameter: diameter).disabled(!keysAvailable) }
-            else { TouchPad(forceCursorless: client.isHDMIActive).frame(width: diameter, height: diameter).disabled(!keysAvailable) }
-            rocker(title: "KANAL", value: nil, plus: "chevron.up", minus: "chevron.down",
-                   increase: { client.channel(up: true) }, decrease: { client.channel(up: false) }).frame(width: 56)
-                .disabled(client.controlContext != .television && !keysAvailable)
-        }.fixedSize(horizontal: true, vertical: false)
-    }
-    private func rocker(title: String, value: String?, plus: String, minus: String, increase: @escaping () -> Void, decrease: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            Button(action: increase) { Image(systemName: plus).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52) }.accessibilityLabel(title == "SES" ? "Sesi artır" : "Sonraki kanal")
-            VStack(spacing: 2) {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
-                if let value { Text(value).font(.title3.weight(.semibold)).monospacedDigit() }
-            }.frame(minHeight: 44)
-            Button(action: decrease) { Image(systemName: minus).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52) }.accessibilityLabel(title == "SES" ? "Sesi azalt" : "Önceki kanal")
-        }.foregroundStyle(.primary).frame(maxWidth: .infinity)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
-    }
-    private var extraControls: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Diğer tuşlar").font(.title2.weight(.bold))
+
+    // MARK: TV remote
+
+    private func tvRemote(diameter: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                RemoteButton(title: powerTitle, symbol: "power", color: Theme.accent) {
+                    if connected { powerOff = true } else { client.wake() }
+                }.disabled(client.waking).accessibilityIdentifier("tvPower")
+                RemoteButton(title: "Giriş", symbol: "rectangle.on.rectangle") { sources = true }.disabled(!connected)
+                RemoteButton(title: client.muted ? "Sesi aç" : "Sessiz", symbol: client.muted ? "speaker.slash.fill" : "speaker.wave.2") {
+                    client.command("audio/setMute", ["mute": !client.muted])
+                }.disabled(!connected)
+                RemoteButton(title: "Daha fazla", symbol: "ellipsis.circle") { more = true }.accessibilityIdentifier("remoteMore")
+            }
+            if touchMode, connected {
+                if client.isHDMIActive { Text("HDMI: işaretçisiz gezinme").font(.caption).foregroundStyle(.secondary) }
+                else { PointerModePicker() }
+            }
+            ViewThatFits(in: .horizontal) {
+                navigationCluster(diameter: diameter)
+                navigationCluster(diameter: min(diameter, 180))
+                navigationCluster(diameter: 150)
+            }.frame(maxWidth: .infinity).disabled(!connected)
+            HStack(spacing: 10) {
+                RemoteButton(title: "Geri", symbol: "arrow.uturn.backward") { client.key(.back) }
+                RemoteButton(title: "Ana ekran", symbol: "house", prominent: true) { client.key(.home) }
+                RemoteButton(title: "Ayarlar", symbol: "gearshape") { client.key(.settings) }
+            }.disabled(!connected || !keysAvailable)
             HStack(spacing: 10) {
                 RemoteButton(title: "Geri sar", symbol: "backward.fill") { client.media(.rewind) }
                 RemoteButton(title: "Oynat", symbol: "play.fill") { client.media(.play) }
                 RemoteButton(title: "Duraklat", symbol: "pause.fill") { client.media(.pause) }
                 RemoteButton(title: "İleri sar", symbol: "forward.fill") { client.media(.fastForward) }
-            }.disabled(client.controlContext != .television && !keysAvailable)
-            HStack(spacing: 10) {
-                RemoteButton(title: "Durdur", symbol: "stop.fill") { client.media(.stop) }.disabled(client.controlContext != .television && !keysAvailable)
-                RemoteButton(title: "Bilgi", symbol: "info.circle") { client.key(.info) }.disabled(!keysAvailable)
-                RemoteButton(title: "Çıkış", symbol: "rectangle.portrait.and.arrow.right") { client.key(.exit) }.disabled(!keysAvailable)
-            }
-            numericPad.disabled(!keysAvailable)
-            HStack(spacing: 12) {
-                colorKey("Kırmızı", key: .red, color: .red, shape: "circle.fill")
-                colorKey("Yeşil", key: .green, color: .green, shape: "square.fill")
-                colorKey("Sarı", key: .yellow, color: .yellow, shape: "triangle.fill")
-                colorKey("Mavi", key: .blue, color: .blue, shape: "diamond.fill")
-            }.disabled(!keysAvailable)
-            HStack(spacing: 10) {
-                RemoteButton(title: "Altyazı") { client.key(.subtitles) }
-                RemoteButton(title: "Teletekst") { client.key(.teletext) }
-                RemoteButton(title: "Liste") { client.key(.list) }
-            }.disabled(!keysAvailable)
-            RemoteButton(title: "Menü", symbol: "line.3.horizontal") { client.key(.menu) }.disabled(!keysAvailable)
+            }.disabled(!connected || !mediaAvailable)
         }
     }
-    private var numericPad: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-            ForEach([RemoteKey.one, .two, .three, .four, .five, .six, .seven, .eight, .nine], id: \.self) { key in
-                RemoteButton(title: key.rawValue) { client.key(key) }
-            }
-            RemoteButton(title: "–") { client.key(.dash) }
-            RemoteButton(title: "0") { client.key(.zero) }
-            RemoteButton(title: "Önceki") { client.key(.previous) }
-        }
-    }
-    private func colorKey(_ title: String, key: RemoteKey, color: Color, shape: String) -> some View {
-        Button { client.key(key) } label: {
-            VStack(spacing: 4) {
-                Image(systemName: shape).foregroundStyle(color).font(.title3)
-                Text(title).font(.caption2).foregroundStyle(.primary)
-            }.frame(maxWidth: .infinity, minHeight: 56).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-        }.accessibilityLabel("\(title) tuş")
+    private func navigationCluster(diameter: CGFloat) -> some View {
+        HStack(spacing: 12) {
+            Rocker(title: "SES", value: client.volume.map(String.init) ?? "—", plus: "plus", minus: "minus",
+                   increaseLabel: "Sesi artır", decreaseLabel: "Sesi azalt",
+                   increase: { client.command("audio/volumeUp") }, decrease: { client.command("audio/volumeDown") }).frame(width: 56)
+            if touchMode { TouchPad(forceCursorless: client.isHDMIActive).frame(width: diameter, height: diameter).disabled(!keysAvailable) }
+            else { DirectionPad(diameter: diameter).disabled(!keysAvailable) }
+            Rocker(title: "KANAL", value: nil, plus: "chevron.up", minus: "chevron.down",
+                   increaseLabel: "Sonraki kanal", decreaseLabel: "Önceki kanal",
+                   increase: { client.channel(up: true) }, decrease: { client.channel(up: false) }).frame(width: 56)
+                .disabled(client.controlContext != .television && !keysAvailable)
+        }.fixedSize(horizontal: true, vertical: false)
     }
 }
 

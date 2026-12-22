@@ -3,55 +3,60 @@ import SwiftUI
 /// Which remote the Kumanda tab shows.
 enum RemoteTarget: Hashable { case tv, box(UUID) }
 
-/// Remote for one Wi-Fi Android TV box. Laid out like a set-top box remote:
-/// navigation on top, the number pad always visible, media and colour keys below.
+/// Remote for one Wi-Fi Android TV box, on one screen like the TV remote: apps, search and the
+/// pad up front; numbers, colour keys and box menus in "Daha fazla".
 /// Keys go straight to the box; volume and mute stay on the TV, where the sound plays.
 struct BoxRemoteView: View {
     @EnvironmentObject private var client: TVClient
     @EnvironmentObject private var box: BoxClient
     let id: UUID
+    var diameter: CGFloat = 212
     @State private var setup = false
-    @State private var typed = ""
-    @State private var clearTyped: Task<Void, Never>?
-
-    private var name: String { box.boxes.first { $0.id == id }?.title(inputs: client.inputs) ?? "Kutu" }
+    @State private var more = false
+    @State private var apps = false
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 12) {
             if box.boxes.first(where: { $0.id == id })?.paired == true {
                 status
-                topRow
-                ViewThatFits(in: .horizontal) {
-                    cluster(diameter: 212)
-                    cluster(diameter: 180)
-                }.frame(maxWidth: .infinity)
-                numberPad
-                mediaRow
                 HStack(spacing: 10) {
-                    RemoteButton(title: "Rehber", symbol: "list.bullet.rectangle") { press(.guide) }
-                    RemoteButton(title: "Bilgi", symbol: "info.circle") { press(.info) }
+                    RemoteButton(title: "Uygulamalar", symbol: "square.grid.2x2") { apps = true }.accessibilityIdentifier("boxApps")
+                    RemoteButton(title: "Ara", symbol: "magnifyingglass") { press(code: BoxKeys.search) }
                     RemoteButton(title: client.muted ? "Sesi aç" : "Sessiz", symbol: client.muted ? "speaker.slash.fill" : "speaker.wave.2") {
                         client.command("audio/setMute", ["mute": !client.muted])
                     }.disabled(client.state != .connected)
+                    RemoteButton(title: "Daha fazla", symbol: "ellipsis.circle") { more = true }.accessibilityIdentifier("boxMore")
                 }
-                colorKeys
-                Button { setup = true } label: {
-                    Label("\(name) ayarları", systemImage: "gearshape").font(.footnote)
-                }.frame(minHeight: 44).accessibilityIdentifier("boxSettings")
+                ViewThatFits(in: .horizontal) {
+                    cluster(diameter: diameter)
+                    cluster(diameter: min(diameter, 180))
+                    cluster(diameter: 150)
+                }.frame(maxWidth: .infinity)
+                HStack(spacing: 10) {
+                    RemoteButton(title: "Geri", symbol: "arrow.uturn.backward") { press(.back) }
+                    RemoteButton(title: "Ana sayfa", symbol: "house", prominent: true) { press(.home) }
+                    RemoteButton(title: "Ayarlar", symbol: "gearshape") { press(.settings) }
+                }
+                HStack(spacing: 10) {
+                    RemoteButton(title: "Geri sar", symbol: "backward.fill") { press(.rewind) }
+                    RemoteButton(title: "Durdur/Devam", symbol: "playpause.fill", prominent: true) { press(code: BoxClient.playPauseCode) }
+                        .accessibilityIdentifier("boxPlayPause")
+                    RemoteButton(title: "İleri sar", symbol: "forward.fill") { press(.fastForward) }
+                }
             } else {
                 pairingCard
             }
         }
         .sheet(isPresented: $setup) { BoxSetupView(boxID: id) }
+        .sheet(isPresented: $more) { BoxMoreKeysView(id: id).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $apps) { BoxAppsView(id: id).presentationDetents([.medium, .large]) }
         .onAppear { box.select(id) }
     }
-
-    // MARK: Parts
 
     private var status: some View {
         HStack(spacing: 8) {
             Circle().fill(statusColor).frame(width: 8, height: 8)
-            Text(box.statusText).font(.footnote).foregroundStyle(.secondary)
+            Text(box.statusText).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 0)
         }.accessibilityIdentifier("boxStatus")
     }
@@ -60,14 +65,6 @@ struct BoxRemoteView: View {
         case .connected: return .green
         case .failed: return .orange
         default: return .secondary
-        }
-    }
-
-    private var topRow: some View {
-        HStack(spacing: 12) {
-            RemoteButton(title: "Geri", symbol: "arrow.uturn.backward") { press(.back) }
-            RemoteButton(title: "Ana sayfa", symbol: "house", prominent: true) { press(.home) }
-            RemoteButton(title: "Menü", symbol: "line.3.horizontal") { press(.menu) }
         }
     }
 
@@ -85,65 +82,9 @@ struct BoxRemoteView: View {
         }.fixedSize(horizontal: true, vertical: false)
     }
 
-    /// Digits go to the box on every tap, like a real remote; the box tunes once the number is complete.
-    private var numberPad: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("Kanal").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Text(typed.isEmpty ? "—" : typed)
-                    .font(.title2.weight(.bold)).monospacedDigit()
-                    .accessibilityLabel(typed.isEmpty ? "Kanal numarası girilmedi" : "Girilen kanal \(typed)")
-                    .accessibilityIdentifier("boxTypedChannel")
-            }.padding(.horizontal, 4)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach([RemoteKey.one, .two, .three, .four, .five, .six, .seven, .eight, .nine], id: \.self) { key in
-                    digit(key)
-                }
-                RemoteButton(title: "Önceki", symbol: "arrow.left.arrow.right") { press(.previous); reset() }
-                digit(.zero)
-                RemoteButton(title: "OK", prominent: true) { press(.enter); reset() }
-            }
-        }
-        .padding(12)
-        .background(Theme.surface.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
-    }
-    private func digit(_ key: RemoteKey) -> some View {
-        RemoteButton(title: key.rawValue) {
-            press(key)
-            typed = String((typed + key.rawValue).suffix(4))
-            clearTyped?.cancel()
-            clearTyped = Task {
-                try? await Task.sleep(for: .seconds(3))
-                if !Task.isCancelled { typed = "" }
-            }
-        }.accessibilityIdentifier("boxDigit\(key.rawValue)")
-    }
     /// Keys always go to this tab's box, even if another box was active.
     private func press(_ key: RemoteKey) { box.select(id); box.send(key) }
-    private func reset() { clearTyped?.cancel(); typed = "" }
-
-    private var mediaRow: some View {
-        HStack(spacing: 10) {
-            RemoteButton(title: "Geri sar", symbol: "backward.fill") { press(.rewind) }
-            RemoteButton(title: "Durdur/Devam", symbol: "playpause.fill", prominent: true) { box.select(id); box.send(code: BoxClient.playPauseCode) }
-                .accessibilityIdentifier("boxPlayPause")
-            RemoteButton(title: "İleri sar", symbol: "forward.fill") { press(.fastForward) }
-        }
-    }
-
-    private var colorKeys: some View {
-        HStack(spacing: 12) {
-            ForEach([(RemoteKey.red, Color.red, "Kırmızı"), (.green, .green, "Yeşil"), (.yellow, .yellow, "Sarı"), (.blue, .blue, "Mavi")], id: \.0) { key, color, title in
-                Button { press(key) } label: {
-                    Capsule().fill(color).frame(height: 10).frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .padding(.horizontal, 10)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-                .accessibilityLabel("\(title) tuş")
-            }
-        }
-    }
+    private func press(code: Int) { box.select(id); box.send(code: code) }
 
     private var pairingCard: some View {
         VStack(alignment: .leading, spacing: 12) {

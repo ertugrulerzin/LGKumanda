@@ -14,6 +14,14 @@ struct BoxRemoteSession {
     private(set) var imeField = 0
     var supportsKeys: Bool { features & 2 != 0 }
     var supportsText: Bool { features & 4 != 0 }
+    var supportsAppLinks: Bool { features & 512 != 0 }
+
+    /// RemoteAppLinkLaunchRequest: opens an app on the box by link (a web address or market://launch?id=package).
+    static func appLink(_ link: String) -> Data {
+        var w = ProtoWriter()
+        w.message(90) { $0.string(1, link) }
+        return w.data
+    }
 
     mutating func receive(_ frame: Data) -> Data {
         guard let message = ProtoMessage(frame) else { return Data() }

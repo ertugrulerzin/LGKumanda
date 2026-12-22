@@ -43,7 +43,9 @@ San Francisco uses SwiftUI semantic text styles and Dynamic Type. Native large t
 
 ## Layout
 
-Five native tabs: remote, apps, channels, keyboard, devices. Navigation stacks own titles. Lists and forms use system grouping. Remote content has a maximum width of 520pt and scrolls on shorter phones. Volume and channel rockers flank the direction pad; ViewThatFits chooses a smaller pad when needed.
+Five native tabs: remote, apps, channels, keyboard, devices. Navigation stacks own titles. Lists and forms use system grouping. Remote content has a maximum width of 520pt. Volume and channel rockers flank the direction pad.
+
+**The One Screen Rule.** The remote tab never scrolls on a supported phone: a compact connection row, the TV/box chips (only once a box is paired), shortcuts, one row of power, input, mute and "Daha fazla", the pad, back/home/settings and one media row. ViewThatFits shrinks the pad (212, 184, 156pt) before it falls back to scrolling, which only very large text sizes reach. Everything used now and then (menus, guide, numbers, colour keys, keyboard, control mode, box setup) lives in the "Daha fazla" sheet. The pad/touch switch is a toolbar button. The Android TV box remote follows the same frame, with apps, search and settings in place of power and input, and an app sheet that opens popular apps by link.
 
 **The Keyboard Reach Rule.** Compose and send live in a bottom safe-area inset immediately above the software keyboard. TV Enter, delete and keyboard visibility stay next to that input. The touch area stays above it; supplemental instructions disappear while typing. Accessibility text sizes increase the focused touch area height, and the body remains scrollable.
 
