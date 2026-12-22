@@ -23,6 +23,7 @@ struct RootView: View {
             if ready { shortcuts.seed(tv: client.selected?.id, apps: client.apps, inputs: client.inputs) }
         }
         .onChange(of: phase) { _, phase in
+            AppLog.log("app", "phase \(phase)")
             if phase == .background { client.disconnect(); box.disconnect() }
             else if phase == .active, let tv = client.selected, client.state == .disconnected { client.connect(to: tv) }
         }

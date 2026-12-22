@@ -53,8 +53,12 @@ import Security
     /// The active box: the one being paired, connected or edited.
     var box: Box? { boxes.first { $0.id == activeID } }
     var pairedBoxes: [Box] { boxes.filter(\.paired) }
-    @Published private(set) var state: State = .idle
-    @Published private(set) var pairing: PairingState = .idle
+    @Published private(set) var state: State = .idle {
+        didSet { if state != oldValue { AppLog.log("box", "state \(state) host=\(box?.host ?? "-")") } }
+    }
+    @Published private(set) var pairing: PairingState = .idle {
+        didSet { if pairing != oldValue { AppLog.log("box", "pairing \(pairing)") } }
+    }
     @Published private(set) var currentApp = ""
     @Published private(set) var deviceModel = ""
     /// Whether keys go to the active box over Wi-Fi.

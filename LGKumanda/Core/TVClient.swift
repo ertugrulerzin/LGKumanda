@@ -32,10 +32,16 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
 @MainActor final class TVClient: ObservableObject {
     @Published var televisions: [Television] = [] { didSet { persist() } }
     @Published private(set) var selected: Television?
-    @Published private(set) var state: ConnectionState = .disconnected
-    @Published private(set) var powerState: TVPowerState = .unknown
+    @Published private(set) var state: ConnectionState = .disconnected {
+        didSet { if state != oldValue { AppLog.log("tv", "state \(oldValue) -> \(state) host=\(selected?.host ?? "-")") } }
+    }
+    @Published private(set) var powerState: TVPowerState = .unknown {
+        didSet { if powerState != oldValue { AppLog.log("tv", "power \(powerState)") } }
+    }
     /// A wake packet went out and the TV has not answered yet.
-    @Published private(set) var waking = false
+    @Published private(set) var waking = false {
+        didSet { if waking != oldValue { AppLog.log("wake", waking ? "waking" : "waking ended state=\(state)") } }
+    }
     var connectionLabel: String { powerState.isStandby ? "TV kapalı" : state.label }
     @Published private(set) var volume: Int?
     @Published private(set) var muted = false
@@ -63,8 +69,8 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
         if let input = inputs.first(where: { ControlRouting.appID(forInput: $0.id) == foregroundAppID }) { return "\(input.title) · HDMI" }
         return apps.first(where: { $0.id == foregroundAppID })?.title ?? "Uygulama / HDMI"
     }
-    @Published var error: String?
-    @Published var notice: String?
+    @Published var error: String? { didSet { if let error, error != oldValue { AppLog.log("error", error) } } }
+    @Published var notice: String? { didSet { if let notice, notice != oldValue { AppLog.log("notice", notice) } } }
     @Published private(set) var webVideoSession: WebVideoSession?
     private var session: URLSession?
     private var socket: URLSessionWebSocketTask?
@@ -194,6 +200,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         self.session = session
         let url = URL(string: "\(tv.secure ? "wss" : "ws")://\(tv.host):\(tv.secure ? 3001 : 3000)")!
+        AppLog.log("tv", "connect \(url.absoluteString) recovery=\(allowAddressRecovery) waking=\(waking)")
         let socket = session.webSocketTask(with: url)
         self.socket = socket
         receiver = Task { [weak self] in
@@ -662,6 +669,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
             return
         }
         wakeTask?.cancel()
+        AppLog.log("wake", "start host=\(tv.host) mac=\(tv.mac) broadcast=\(tv.broadcast) state=\(state)")
         // A connection attempt or address search for the switched-off TV is still running
         // at launch; it must neither keep the TV's watch waiting nor cancel the wake.
         if state != .connected { resetConnection() }
@@ -674,6 +682,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
             catch is CancellationError { return }
             catch { self.waking = false; self.notice = nil; self.error = error.localizedDescription; return }
             guard !Task.isCancelled else { return }
+            AppLog.log("wake", "sent unicast=\(delivery.unicast) broadcast=\(delivery.broadcast)")
             self.notice = "TV açılıyor…"
             self.watchForPowerOn(tv, requireClosedFirst: false, timeout: .seconds(40)) { [weak self] in
                 guard let self else { return }
@@ -714,6 +723,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 let open = await TVReachability.isListening(host: tv.host, port: port, timeout: client.waking ? .milliseconds(800) : .seconds(1))
                 guard !Task.isCancelled else { return }
                 if !open {
+                    if !seenClosed || client.waking { AppLog.log("watch", "\(tv.host):\(port) closed waking=\(client.waking)") }
                     seenClosed = true
                     // A TV on Wi-Fi can sleep through a single burst: repeat it while it boots.
                     if client.waking, client.state == .disconnected, ContinuousClock.now - start < .seconds(20),
@@ -731,6 +741,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                         // really came back on (it can still answer briefly right after turning off).
                         if !Task.isCancelled, client.selected?.id == tv.id, client.state == .disconnected,
                            case .found(let moved) = result, moved.host != tv.host {
+                            AppLog.log("watch", "TV moved \(tv.host) -> \(moved.host)")
                             tv = moved
                             lastAttempt = .now
                             client.ignoreStandbyUntil = .now + .seconds(30)
@@ -741,6 +752,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 } else if seenClosed, client.state == .disconnected,
                           lastAttempt.map({ ContinuousClock.now - $0 > (client.waking ? .seconds(2) : .seconds(4)) }) ?? true {
                     lastAttempt = .now
+                    AppLog.log("watch", "\(tv.host):\(port) open, connecting")
                     client.ignoreStandbyUntil = .now + .seconds(30)
                     client.connect(to: tv, allowAddressRecovery: false, persistNewAddress: tv.host != watched.host)
                     client.notice = "TV açıldı, bağlanılıyor…"

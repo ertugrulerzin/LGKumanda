@@ -24,6 +24,7 @@
 		40E93058823CE9626389D30D /* RemoteLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E3071EDC13A45317770799 /* RemoteLayoutTests.swift */; };
 		41C718858F7AFFB0777A2DFC /* PhoneBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F432E84BEC25AB5FB920DB8D /* PhoneBrowserTests.swift */; };
 		4416E7EF6944F010B71E0B24 /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D0CC22268C3F4C6A2C4A9A /* ScreenshotTests.swift */; };
+		534DB0F98A65C92FB2175DB2 /* AppLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC7157D23D1974FDC829A9E /* AppLogTests.swift */; };
 		5A182C752D7993BCBE86F25D /* TrackpadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8214599D0C6E5600A6246A0F /* TrackpadView.swift */; };
 		64E6DBA7183D9748A4B83D88 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08A3C71907CF5EA7B5F8192 /* RootView.swift */; };
 		6E68745B950127C622E206D0 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF65CBCC97B9723EE3B6A91 /* KeychainStore.swift */; };
@@ -61,6 +62,7 @@
 		DAF39BCEC852EDE01F1D80E6 /* AddressRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E1C1D3B38E5674CF2C22BF3 /* AddressRecoveryTests.swift */; };
 		E2CC1607F158EF43AC54BB35 /* Ads.swift in Sources */ = {isa = PBXBuildFile; fileRef = D692FD2564DC1A268F4F5727 /* Ads.swift */; };
 		E7251C2E4F3B16DEA8EA9A26 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8684CA02FB86C77877C10FA8 /* LibraryView.swift */; };
+		E9F3A640419ED9A82690D6C4 /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0602676A0605A2739C4B10 /* AppLog.swift */; };
 		EACDD33B32664AA19A58DAC6 /* BoxSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F91E2A1C787CD0241665E7C /* BoxSetupView.swift */; };
 		ED2894E7A7B81FCF35B2735D /* LiveTVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B4248E71432B6A6DE64F43 /* LiveTVTests.swift */; };
 		F434875EAB0770341CAFBEA2 /* MoreKeysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FA732E7991B63495796CAA /* MoreKeysView.swift */; };
@@ -124,6 +126,7 @@
 		93FA732E7991B63495796CAA /* MoreKeysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreKeysView.swift; sourceTree = "<group>"; };
 		93FFEAA8DB27C116318A66E5 /* BoxCertificate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxCertificate.swift; sourceTree = "<group>"; };
 		9923D4E9CA5623D4F5AD2941 /* NavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationTests.swift; sourceTree = "<group>"; };
+		9AC7157D23D1974FDC829A9E /* AppLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogTests.swift; sourceTree = "<group>"; };
 		A240A1CCE44649993423D013 /* BoxProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxProtocolTests.swift; sourceTree = "<group>"; };
 		A347D7F04927C80BCAC85C97 /* ProtoWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtoWire.swift; sourceTree = "<group>"; };
 		A9823705F61465DD5CFFBF99 /* DevicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesView.swift; sourceTree = "<group>"; };
@@ -137,6 +140,7 @@
 		C196E1EC0C6666A07590C8AB /* BoxConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxConnection.swift; sourceTree = "<group>"; };
 		C2509A981B771E29DD3631F7 /* LGKumandaUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LGKumandaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C91E235FA540824088F6046B /* TVPowerState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPowerState.swift; sourceTree = "<group>"; };
+		CA0602676A0605A2739C4B10 /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
 		D3D2798C2491C155F38F8E4A /* LGKumandaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LGKumandaApp.swift; sourceTree = "<group>"; };
 		D551227794F692B8AEDA4939 /* TVScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVScreen.swift; sourceTree = "<group>"; };
 		D692FD2564DC1A268F4F5727 /* Ads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ads.swift; sourceTree = "<group>"; };
@@ -208,6 +212,7 @@
 			isa = PBXGroup;
 			children = (
 				D692FD2564DC1A268F4F5727 /* Ads.swift */,
+				CA0602676A0605A2739C4B10 /* AppLog.swift */,
 				3947BE04F0DD453132BFBA2A /* BrowserAddress.swift */,
 				B391A0D1456234881FF34889 /* ControlRouting.swift */,
 				ECF65CBCC97B9723EE3B6A91 /* KeychainStore.swift */,
@@ -268,6 +273,7 @@
 			isa = PBXGroup;
 			children = (
 				0E1C1D3B38E5674CF2C22BF3 /* AddressRecoveryTests.swift */,
+				9AC7157D23D1974FDC829A9E /* AppLogTests.swift */,
 				18B0B08207864C3A929E75BF /* BoxLiveTests.swift */,
 				A240A1CCE44649993423D013 /* BoxProtocolTests.swift */,
 				FAEB4357D99CDF98285739D1 /* ClickDiagnosticTests.swift */,
@@ -409,6 +415,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DAF39BCEC852EDE01F1D80E6 /* AddressRecoveryTests.swift in Sources */,
+				534DB0F98A65C92FB2175DB2 /* AppLogTests.swift in Sources */,
 				F9502B73347078C5EEFE9425 /* BoxLiveTests.swift in Sources */,
 				6FED4D718C08D87E57168A17 /* BoxProtocolTests.swift in Sources */,
 				B149F1AF63F6E8118B6D54D7 /* ClickDiagnosticTests.swift in Sources */,
@@ -430,6 +437,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E2CC1607F158EF43AC54BB35 /* Ads.swift in Sources */,
+				E9F3A640419ED9A82690D6C4 /* AppLog.swift in Sources */,
 				93AAB5683334C0B6494AE648 /* BoxCertificate.swift in Sources */,
 				81A9CE7ECFF11E001A7EEAE0 /* BoxClient.swift in Sources */,
 				F9561C27A440C5F2208761B6 /* BoxConnection.swift in Sources */,
@@ -530,7 +538,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = PBY9P5GVFB;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -684,7 +692,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = PBY9P5GVFB;
 				ENABLE_NS_ASSERTIONS = NO;

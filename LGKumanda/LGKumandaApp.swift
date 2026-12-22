@@ -17,6 +17,7 @@ import SwiftUI
             }.environmentObject(client)
                 .environmentObject(box)
                 .onAppear {
+                    AppLog.launched()
                     var preview = false
                     #if DEBUG
                     preview = ProcessInfo.processInfo.environment["UITEST_SCREENSHOTS"] != nil

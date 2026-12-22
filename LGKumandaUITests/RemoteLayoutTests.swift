@@ -37,6 +37,19 @@ final class RemoteLayoutTests: XCTestCase {
             XCTAssertLessThanOrEqual(key.frame.maxY, ad.frame.minY + 0.5, "\(label) is under the ad")
         }
     }
+    /// Devices → "Kayıtları paylaş" opens the system share sheet with the log file.
+    func testShareLogsOpensShareSheet() {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST_SCREENSHOTS"] = "1"
+        app.launch()
+        app.tabBars.buttons["Cihazlar"].tap()
+        let share = app.buttons["shareLogs"]
+        for _ in 0..<6 where !share.isHittable { app.swipeUp() }
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2))
+        attach(app, "kayit-paylas")
+    }
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }

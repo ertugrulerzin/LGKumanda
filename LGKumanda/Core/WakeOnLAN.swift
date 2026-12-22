@@ -69,6 +69,7 @@ enum WakeOnLAN {
         var wifi = UInt32(if_nametoindex("en0"))
         if wifi != 0 { _ = setsockopt(descriptor, IPPROTO_IP, IP_BOUND_IF, &wifi, socklen_t(MemoryLayout.size(ofValue: wifi))) }
         var delivery = Delivery()
+        var report: [String] = []
         for attempt in 0..<3 {
             try Task.checkCancellation()
             for target in destinations {
@@ -88,8 +89,10 @@ enum WakeOnLAN {
                     if sent == data.count {
                         if target == host { delivery.unicast = true } else { delivery.broadcast = true }
                     }
+                    if attempt == 0 { report.append("\(target):\(port)=" + (sent == data.count ? "ok" : String(cString: strerror(errno)))) }
                 }
             }
+            if attempt == 0 { AppLog.log("wake", "en0=\(wifi) " + report.joined(separator: " ")) }
             if attempt < 2 { try await Task.sleep(for: .milliseconds(300)) }
         }
         guard delivery.unicast || delivery.broadcast else { throw Failure.send }

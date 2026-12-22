@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct DevicesView: View {
+    @State private var sharedLog: SharedFile?
+    @State private var logError: String?
     /// "Kumanda · Sürüm 1.0 (23)" from the bundle.
     static var versionText: String {
         let info = Bundle.main.infoDictionary
@@ -132,6 +134,14 @@ struct DevicesView: View {
                         Button("Reklam gizlilik seçenekleri") { Task { try? await ads.showPrivacyOptions() } }
                     }
                 }
+                Section {
+                    Button {
+                        do { sharedLog = SharedFile(url: try AppLog.export()) } catch { logError = error.localizedDescription }
+                    } label: { Label("Kayıtları paylaş", systemImage: "square.and.arrow.up") }
+                        .frame(minHeight: 44).accessibilityIdentifier("shareLogs")
+                } header: { Text("Sorun bildir") } footer: {
+                    Text(logError ?? "Bağlantı ve TV'yi açma kayıtları yalnızca bu telefonda tutulur. Paylaşırsan TV'nin ağ adresi ve MAC adresi de dosyada yer alır.")
+                }
                 Section("Bağlantı yardımı") {
                     help(title: "Aynı ağa bağlan", text: "iPhone ve TV aynı yerel ağda olmalı. iPhone Ayarlar uygulamasından Kumanda için Yerel Ağ iznini aç.")
                     help(title: "TV'nin IP adresini bul", text: "TV Ayarlar → Ağ → Bağlantı bilgileri bölümüne bak. Menü adı modele göre değişebilir.")
@@ -148,6 +158,7 @@ struct DevicesView: View {
             .navigationTitle("Cihazlar")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Televizyon ekle") } }
             .sheet(isPresented: $adding) { DeviceEditor() }
+            .sheet(item: $sharedLog) { ShareSheet(items: [$0.url]).presentationDetents([.medium, .large]) }
             .sheet(isPresented: $addingBox) { BoxSetupView() }
             .sheet(item: Binding(get: { editingBox.map(BoxSheetID.init) }, set: { editingBox = $0?.id })) { BoxSetupView(boxID: $0.id) }
             .sheet(item: $editing) { DeviceEditor(existing: $0) }
@@ -226,3 +237,14 @@ struct DeviceEditor: View {
 }
 
 private struct BoxSheetID: Identifiable { let id: UUID }
+
+struct SharedFile: Identifiable { let url: URL; var id: URL { url } }
+
+/// The system share sheet (Mail, Messages, AirDrop, Files…).
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
