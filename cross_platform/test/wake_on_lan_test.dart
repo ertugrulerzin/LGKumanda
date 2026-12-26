@@ -43,13 +43,17 @@ void main() {
       ['192.168.1.3', '192.168.1.255', '255.255.255.255'],
     );
   });
-  test('does not guess between inactive interfaces or a different TV IP', () {
-    expect(wakeIdentity(tv, info, {}), isNull);
+  test('keeps every MAC when the TV cannot say which adapter it uses', () {
+    // Some TVs answer getStatus with 404: cable first, then Wi-Fi.
+    final both = wakeIdentity(tv, info, {});
+    expect(both?.mac, '20:30:40:50:60:70,AA:BB:CC:DD:EE:02');
+    expect(wakeMacs(both!.mac), ['20:30:40:50:60:70', 'AA:BB:CC:DD:EE:02']);
+    // Another address, one connected adapter: that one is in use.
     expect(
       wakeIdentity(tv, info, {
         'wired': {'state': 'connected', 'ipAddress': '192.168.5.41'},
-      }),
-      isNull,
+      })?.mac,
+      '20:30:40:50:60:70',
     );
     expect(
       wakeIdentity(
@@ -61,6 +65,18 @@ void main() {
       ),
       isNull,
     );
+  });
+  test('reads several wake MACs from one field', () {
+    expect(wakeMacs('d0-cd-bf-5d-fb-9a, 90:7a:be:6d:a1:82 d0:cd:bf:5d:fb:9a'), [
+      'D0:CD:BF:5D:FB:9A',
+      '90:7A:BE:6D:A1:82',
+    ]);
+    expect(
+      wakeMacList('d0:cd:bf:5d:fb:9a;90-7a-be-6d-a1-82'),
+      'D0:CD:BF:5D:FB:9A,90:7A:BE:6D:A1:82',
+    );
+    expect(wakeMacList('d0:cd:bf:5d:fb:9a, nope'), isNull);
+    expect(wakeMacList(''), isNull);
   });
   test(
     'supports older firmware with a single NIC but rejects placeholder MACs',

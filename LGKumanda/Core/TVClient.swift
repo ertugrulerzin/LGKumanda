@@ -729,6 +729,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
             var lastAttempt: ContinuousClock.Instant?
             var lastSearch: ContinuousClock.Instant?
             var lastWake: ContinuousClock.Instant = .now
+            var attempts = 0
             while !Task.isCancelled {
                 guard let client = self, client.selected?.id == tv.id else { return }
                 if client.state == .connected { client.powerOnWatch = nil; return }
@@ -767,17 +768,28 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                         }
                     }
                 } else if seenClosed, client.state == .disconnected,
-                          lastAttempt.map({ ContinuousClock.now - $0 > (client.waking ? .seconds(2) : .seconds(4)) }) ?? true {
+                          lastAttempt.map({ ContinuousClock.now - $0 > Self.watchRetry(waking: client.waking, attempts: attempts) }) ?? true {
                     lastAttempt = .now
-                    AppLog.log("watch", "\(tv.host):\(port) open, connecting")
+                    attempts += 1
+                    AppLog.log("watch", "\(tv.host):\(port) open, connecting (attempt \(attempts))")
                     client.ignoreStandbyUntil = .now + .seconds(30)
+                    let shown = client.notice
                     client.connect(to: tv, allowAddressRecovery: false, persistNewAddress: tv.host != watched.host)
-                    client.notice = "TV açıldı, bağlanılıyor…"
+                    // A TV in standby can keep its port open and refuse the connection: only a
+                    // wake the user asked for is announced; otherwise the "TV is off" note stays.
+                    client.notice = client.waking ? "TV açıldı, bağlanılıyor…" : shown
                 }
                 // After a wake the TV answers within seconds; check often so it connects at once.
                 try? await Task.sleep(for: client.waking ? .seconds(1) : .seconds(2))
             }
         }
+    }
+    /// How long the power watch waits between connection attempts while the port is open.
+    /// Not waking and refused a few times means the TV sits in standby with its port open,
+    /// so it is asked less often.
+    nonisolated static func watchRetry(waking: Bool, attempts: Int) -> Duration {
+        if waking { return .seconds(2) }
+        return attempts < 3 ? .seconds(4) : .seconds(10)
     }
     // Tested on a Tivibu (ZTE Android TV) box: it stays awake while the TV is off and
     // a WAKEUP/POWER key over Wi-Fi does not turn the TV on through HDMI-CEC, so the

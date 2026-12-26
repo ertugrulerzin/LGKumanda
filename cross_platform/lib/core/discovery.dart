@@ -248,7 +248,7 @@ class TVDiscovery extends ChangeNotifier {
 /// pin plus its device UUID or, for records saved before the UUID was known,
 /// its wake MAC.
 bool canRecoverTV(Television tv) =>
-    tv.secure && (tv.deviceUUID != null || normalizedMac(tv.mac) != null);
+    tv.secure && (tv.deviceUUID != null || wakeMacs(tv.mac).isNotEmpty);
 
 String? normalizedMac(String value) {
   final mac = value.trim().toUpperCase().replaceAll('-', ':');
@@ -268,7 +268,7 @@ Television? resolveMovedTV(
   Map<String, String> macs = const {},
 }) {
   if (!canRecoverTV(saved)) return null;
-  final mac = normalizedMac(saved.mac);
+  final savedMacs = wakeMacs(saved.mac);
   final hosts = candidates
       .where((c) {
         if (!isLocalHost(c.host) || fingerprints[c.host] != fingerprint) {
@@ -278,7 +278,8 @@ Television? resolveMovedTV(
           return true;
         }
         if (saved.deviceUUID != null && c.deviceUUID != null) return false;
-        return mac != null && normalizedMac(macs[c.host] ?? '') == mac;
+        final announced = normalizedMac(macs[c.host] ?? '');
+        return announced != null && savedMacs.contains(announced);
       })
       .map((c) => c.host)
       .toSet();
@@ -336,7 +337,7 @@ Future<Map<String, String>> _macsFor(
   List<Television> candidates,
   Map<String, String> fingerprints,
 ) async {
-  if (normalizedMac(saved.mac) == null) return {};
+  if (wakeMacs(saved.mac).isEmpty) return {};
   final hosts = candidates
       .where(
         (c) =>

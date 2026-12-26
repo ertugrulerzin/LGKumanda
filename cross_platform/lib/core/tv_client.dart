@@ -1175,7 +1175,8 @@ class TVClient extends ChangeNotifier {
                 state == LinkState.disconnected &&
                 selected == tv) {
               _probing = false;
-              if (_standbyWatch) notice = 'TV açıldı, bağlanılıyor…';
+              // A TV in standby can keep its port open and refuse the
+              // connection; nothing is announced until it really connects.
               unawaited(connect(tv, fromWake: true));
               return;
             }

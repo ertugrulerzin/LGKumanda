@@ -7,6 +7,7 @@ import '../core/android_tv/box_client.dart';
 import 'box_setup.dart';
 import '../core/protocol.dart';
 import '../core/tv_client.dart';
+import '../core/wake_on_lan.dart';
 
 class DevicesPage extends StatefulWidget {
   const DevicesPage({super.key, required this.client});
@@ -369,12 +370,9 @@ class _DeviceEditorState extends State<_DeviceEditor> {
                 ),
                 validator: (v) {
                   if (v!.trim().isEmpty) return null;
-                  try {
-                    magicPacket(v.trim());
-                    return null;
-                  } catch (_) {
-                    return 'Geçerli bir MAC adresi gir.';
-                  }
+                  return wakeMacList(v) == null
+                      ? 'Geçerli bir MAC adresi gir (birden fazlaysa virgülle ayır).'
+                      : null;
                 },
               ),
               const SizedBox(height: 16),
@@ -409,7 +407,7 @@ class _DeviceEditorState extends State<_DeviceEditor> {
                 host: host.text.trim(),
                 name: name.text.trim(),
                 secure: secure,
-                mac: mac.text.trim(),
+                mac: wakeMacList(mac.text) ?? '',
                 broadcast: broadcast.text.trim(),
               ),
             );

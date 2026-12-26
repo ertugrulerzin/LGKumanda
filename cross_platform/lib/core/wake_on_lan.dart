@@ -60,16 +60,71 @@ Television? wakeIdentity(Television tv, Json info, Json status) {
       );
     }
   }
-  if (candidates.length != 1 || status.isNotEmpty) return null;
+  String? chosen;
+  if (candidates.length == 1 && status.isEmpty) {
+    // Older firmware may expose only a single network interface.
+    chosen = candidates.single;
+  } else if (candidates.length > 1 && status.isEmpty) {
+    // Some TVs answer getStatus with 404: the adapter in use is unknown. Keep
+    // every real one, cable first, and wake them all.
+    chosen = candidates.join(',');
+  } else {
+    // The address did not match: the single adapter reported as connected
+    // is the one in use.
+    final connected = ['wired', 'wifi']
+        .where(
+          (a) => status[a] is Map && (status[a] as Map)['state'] == 'connected',
+        )
+        .toList();
+    if (connected.length == 1) {
+      final entry = info['${connected.single}Info'];
+      final mac = entry is Map && entry['macAddress'] is String
+          ? normalizedWakeMac(entry['macAddress'] as String)
+          : null;
+      chosen = mac;
+    }
+  }
+  if (chosen == null) return null;
   return Television(
     host: tv.host,
     deviceUUID: tv.deviceUUID,
     id: tv.storageID,
     name: tv.name,
     secure: tv.secure,
-    mac: candidates.single,
+    mac: chosen,
     broadcast: tv.broadcast,
   );
+}
+
+String? normalizedWakeMac(String value) {
+  final mac = value.trim().toUpperCase().replaceAll('-', ':');
+  if (!RegExp(r'^[0-9A-F]{2}(:[0-9A-F]{2}){5}$').hasMatch(mac)) return null;
+  if (mac == '00:00:00:00:00:00' || mac == 'FF:FF:FF:FF:FF:FF') return null;
+  return mac;
+}
+
+/// The wake MACs in a saved field: one address or several separated by
+/// commas, semicolons or spaces.
+List<String> wakeMacs(String field) {
+  final result = <String>[];
+  for (final part in field.split(RegExp(r'[,;\s]+'))) {
+    final mac = normalizedWakeMac(part);
+    if (mac != null && !result.contains(mac)) result.add(mac);
+  }
+  return result;
+}
+
+/// The field normalised, or null when any part is not a MAC address.
+String? wakeMacList(String field) {
+  final parts = field
+      .trim()
+      .split(RegExp(r'[,;\s]+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty || parts.any((p) => normalizedWakeMac(p) == null)) {
+    return null;
+  }
+  return wakeMacs(field).join(',');
 }
 
 List<String> wakeTargets(Television tv) {
@@ -110,7 +165,11 @@ Future<void> sendWakePackets(
   Television tv, {
   bool Function()? cancelled,
 }) async {
-  final packet = magicPacket(tv.mac);
+  final macs = wakeMacs(tv.mac);
+  if (macs.isEmpty) {
+    throw const FormatException('AA:BB:CC:DD:EE:FF biçiminde MAC adresi gir.');
+  }
+  final packets = macs.map(magicPacket).toList();
   final destinations = wakeTargets(tv);
   final local = await localAddressFacing(tv.host);
   RawDatagramSocket socket;
@@ -127,11 +186,13 @@ Future<void> sendWakePackets(
       for (final host in destinations) {
         for (final port in [9, 7]) {
           // Some platforms reject broadcast while still allowing unicast.
-          try {
-            final count = socket.send(packet, InternetAddress(host), port);
-            delivered = delivered || count == packet.length;
-          } on SocketException {
-            // Try the other destinations before reporting failure.
+          for (final packet in packets) {
+            try {
+              final count = socket.send(packet, InternetAddress(host), port);
+              delivered = delivered || count == packet.length;
+            } on SocketException {
+              // Try the other destinations before reporting failure.
+            }
           }
         }
       }

@@ -2,6 +2,11 @@ import XCTest
 @testable import LGKumanda
 
 final class WakeAndTextTests: XCTestCase {
+    func testStandbyWatchAsksLessOftenAfterRefusals() {
+        XCTAssertEqual(TVClient.watchRetry(waking: true, attempts: 10), .seconds(2))
+        XCTAssertEqual(TVClient.watchRetry(waking: false, attempts: 0), .seconds(4))
+        XCTAssertEqual(TVClient.watchRetry(waking: false, attempts: 3), .seconds(10))
+    }
     func testWakeMACFromDIALReply() {
         let reply = "HTTP/1.1 200 OK\r\nST: urn:dial-multiscreen-org:service:dial:1\r\nWAKEUP: MAC=d0:cd:bf:5d:fb:9a;Timeout=60\r\n\r\n"
         XCTAssertEqual(WakeOnLAN.wakeMAC(fromSSDP: reply), "D0:CD:BF:5D:FB:9A")
