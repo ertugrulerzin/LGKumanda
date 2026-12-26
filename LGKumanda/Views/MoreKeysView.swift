@@ -31,6 +31,7 @@ struct TVMoreKeysView: View {
     @State private var keyboard = false
     @State private var hdmiHelp = false
     @State private var addingBox = false
+    @State private var casting = false
     private var connected: Bool { client.state == .connected }
     private var keysAvailable: Bool { client.pointerReady || box.handles(foregroundAppID: client.foregroundAppID) }
     private var mediaAvailable: Bool { client.controlContext == .television || keysAvailable }
@@ -64,6 +65,7 @@ struct TVMoreKeysView: View {
                     KeySection("Renkli tuşlar") { ColorKeys { client.key($0) }.disabled(!keysAvailable) }
                     KeySection("Diğer") {
                         VStack(spacing: 8) {
+                            MoreRow(title: "Fotoğraf ve video gönder", symbol: "photo.on.rectangle.angled") { casting = true }
                             MoreRow(title: "Klavye ile yaz", symbol: "keyboard") { keyboard = true }
                             HStack {
                                 Label("Kanal ve medya tuşları", systemImage: "slider.horizontal.3")
@@ -89,6 +91,7 @@ struct TVMoreKeysView: View {
             .sheet(isPresented: $keyboard) { KeyboardView() }
             .sheet(isPresented: $hdmiHelp) { HDMIHelpView() }
             .sheet(isPresented: $addingBox) { BoxSetupView() }
+            .sheet(isPresented: $casting) { MediaCastView() }
         }
     }
 }

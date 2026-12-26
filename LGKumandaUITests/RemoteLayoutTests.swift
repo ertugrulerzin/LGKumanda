@@ -50,7 +50,24 @@ final class RemoteLayoutTests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 5) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2))
         attach(app, "kayit-paylas")
     }
+    /// The photo and video screen opens from the remote's toolbar with the system picker button.
+    func testCastScreenOpensFromTheRemote() {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST_SCREENSHOTS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["remoteCast"].waitForExistence(timeout: 8))
+        app.buttons["remoteCast"].tap()
+        XCTAssertTrue(app.navigationBars["Fotoğraf ve video"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["castPick"].isHittable)
+        attach(app, "fotograf-video")
+        app.navigationBars["Fotoğraf ve video"].buttons["Bitti"].tap()
+        XCTAssertTrue(app.buttons["remoteCast"].waitForExistence(timeout: 3))
+    }
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        // Local review: TEST_RUNNER_KUMANDA_SHOTS=<folder> also writes the picture there.
+        if let folder = ProcessInfo.processInfo.environment["KUMANDA_SHOTS"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+        }
     }
 }

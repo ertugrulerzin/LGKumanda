@@ -116,3 +116,11 @@ Kaldığımız yer ve sıradaki işler. Yeni oturumda önce bunu oku.
 - 22 Aralık: 1.3 (34) TestFlight'a yüklendi (tek ekran arayüz + build 33 Wi-Fi uyandırma). Yükleme: `sh scripts/testflight.sh`.
 - 22 Aralık: reklam şeridi gezinti yığınının dışındaydı, içerik yüksekliğini bilmiyordu ve tuşları örtüyordu. Şerit artık her sekmenin NavigationStack içinde; kumanda tuş boyunu ölçülen boşluğa göre ayarlıyor. Test: RemoteLayoutTests.testLateAdDoesNotCoverKeys (UITEST_FAKE_AD). 1.3 (35) TestFlight.
 - 22 Aralık: Cihazlar > Kayıtları paylaş (AppLog: Application Support/Logs/kumanda.log, 512 KB + .1 yedek; tv/wake/watch/box/error/notice satırları, WoL hedef başına sendto sonucu). Mac'ten 192.168.1.255'e WoL TV'yi 9 sn'de açtı (TV ayarı ve MAC doğru); iPhone açamıyor, kayıt bekleniyor. 1.3 (36) TestFlight.
+
+## 26 Aralık 2026 — Fotoğraf ve video gönderme (iOS, 1.3 (37))
+- Kumanda araç çubuğunda ve "Daha fazla"da "Fotoğraf ve video gönder". Sistem seçicisi (PhotosPicker) yalnız seçileni verir; fotoğraf kitaplığı izni istenmez.
+- Gönderme DLNA/UPnP AVTransport ile: TV'nin medya oynatıcısı SSDP ile (TV IP'sine tekil + grup) bulunur, telefon dosyayı kendi küçük HTTP sunucusundan (MediaServer, rastgele yol, Range destekli, yalnız Wi-Fi) sunar, TV SetAVTransportURI + Play ile açar. Ses (RenderingControl) hiç kullanılmaz.
+- Fotoğraflar (HEIC dahil) dik JPEG, en çok 3840 px. Videolar yeniden kodlamadan MP4'e sarılır (olmazsa özgün dosya).
+- Önceki/sonraki, 6 sn slayt gösterisi, video için oynat/duraklat, konum çubuğu, 10 sn geri/30 sn ileri, durdur. Videolarda ayrıca "AirPlay ile oynat" (sistem oynatıcısı).
+- Kayıtlar "cast" alanında (renderer adresi, HTTP istekleri, hata nedenleri).
+- Testler: MediaCastTests (9; sahte TV ile SOAP akışı, sunucu Range, JPEG). Gerçek TV'de denenmedi.

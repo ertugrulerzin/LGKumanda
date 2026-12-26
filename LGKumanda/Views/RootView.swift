@@ -79,6 +79,7 @@ struct RemoteView: View {
     @State private var target: RemoteTarget = .tv
     @State private var switching = false
     @State private var addingBox = false
+    @State private var casting = false
     @State private var diameter: CGFloat = 212
     @State private var available: CGFloat = 0
     @State private var used: CGFloat = 0
@@ -123,6 +124,11 @@ struct RemoteView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { casting = true } label: { Image(systemName: "photo.on.rectangle.angled") }
+                        .accessibilityLabel("Fotoğraf ve video gönder").accessibilityIdentifier("remoteCast")
+                        .disabled(client.selected == nil)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { editingShortcuts = true } label: { Image(systemName: "star") }
                         .accessibilityLabel("Kısayolları düzenle").disabled(client.selected == nil)
                 }
@@ -141,6 +147,7 @@ struct RemoteView: View {
             .sheet(isPresented: $hdmiHelp) { HDMIHelpView() }
             .sheet(isPresented: $addingBox) { BoxSetupView() }
             .sheet(isPresented: $more) { TVMoreKeysView().presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $casting) { MediaCastView() }
             .confirmationDialog("Televizyon kapatılsın mı?", isPresented: $powerOff, titleVisibility: .visible) {
                 Button("TV'yi kapat", role: .destructive) { client.powerOff() }
             }
