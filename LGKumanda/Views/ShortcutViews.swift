@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
 
 /// The favourite apps and inputs as large tiles, three across, with the TV's own icons.
 struct ShortcutStrip: View {
     @EnvironmentObject private var client: TVClient
     @EnvironmentObject private var shortcuts: ShortcutStore
     @State private var launching: String?
+    @State private var tints = TileTints.shared
     var body: some View {
         let items = shortcuts.items(for: client.selected?.id)
         if !items.isEmpty {
@@ -28,14 +30,15 @@ struct ShortcutStrip: View {
                 do { try await client.activate(item) } catch { client.error = error.localizedDescription }
             }
         } label: {
+            let tint = tints.color(for: item, icon: icon(item))
             VStack(spacing: 8) {
-                ShortcutIcon(url: icon(item), symbol: item.symbol)
+                ShortcutIcon(url: icon(item), symbol: item.symbol, tint: tint)
                 Text(item.title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.92))
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 84)
-            .glass(RoundedRectangle(cornerRadius: 18))
+            .background { TintedTile(tint: tint) }
             .overlay { if launching == item.id { ProgressView().tint(.white) } }
         }
         .buttonStyle(PressStyle())
@@ -57,24 +60,86 @@ struct ShortcutStrip: View {
     }
 }
 
-/// The TV's picture for an app (fetched from the TV), or a symbol until it arrives.
+/// A tile washed in the app's colour, over the glass of the other keys.
+struct TintedTile: View {
+    let tint: Color?
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18)
+        ZStack {
+            Glass(shape: shape)
+            if let tint {
+                shape.fill(LinearGradient(colors: [tint.opacity(0.42), tint.opacity(0.10)], startPoint: .top, endPoint: .bottom))
+                shape.strokeBorder(tint.opacity(0.45), lineWidth: 1)
+            }
+        }
+    }
+}
+
+/// The TV's picture for an app (fetched from the TV); until it arrives, a symbol on the app's colour.
 struct ShortcutIcon: View {
     let url: URL?
     let symbol: String
+    var tint: Color? = nil
     var body: some View {
         Group {
             if let url {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image { image.resizable().scaledToFit() }
-                    else { Image(systemName: symbol).font(.title2) }
+                    else { badge }
                 }
             } else {
-                Image(systemName: symbol).font(.title2)
+                badge
             }
         }
-        .foregroundStyle(.white.opacity(0.9))
         .frame(width: 36, height: 36)
         .clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+    private var badge: some View {
+        Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white)
+            .frame(width: 36, height: 36)
+            .background((tint ?? .white.opacity(0.15)).gradient, in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+/// Tile colours: the known colour of the app, otherwise the average colour of the TV's icon.
+@MainActor @Observable final class TileTints {
+    static let shared = TileTints()
+    private var fromIcons: [URL: Color] = [:]
+    @ObservationIgnored private var loading: Set<URL> = []
+
+    func color(for item: TVShortcut, icon: URL?) -> Color? {
+        if let known = item.knownTint { return Color(red: known.0, green: known.1, blue: known.2) }
+        guard let icon else { return nil }
+        if let color = fromIcons[icon] { return color }
+        if !loading.contains(icon) {
+            loading.insert(icon)
+            Task {
+                guard let (data, _) = try? await URLSession.shared.data(from: icon),
+                      let rgb = await Task.detached(priority: .utility, operation: { TileTints.average(data) }).value else { return }
+                fromIcons[icon] = Color(red: rgb.0, green: rgb.1, blue: rgb.2)
+            }
+        }
+        return nil
+    }
+
+    /// The mean colour of the icon's opaque, not-too-grey pixels; nil for a grey or blank icon.
+    nonisolated static func average(_ data: Data) -> (Double, Double, Double)? {
+        guard let image = UIImage(data: data)?.cgImage else { return nil }
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var sum = (0.0, 0.0, 0.0), count = 0.0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let a = Double(pixels[i + 3]) / 255
+            guard a > 0.5 else { continue }
+            let r = Double(pixels[i]) / 255 / a, g = Double(pixels[i + 1]) / 255 / a, b = Double(pixels[i + 2]) / 255 / a
+            guard max(r, g, b) - min(r, g, b) > 0.18 else { continue }
+            sum.0 += r; sum.1 += g; sum.2 += b; count += 1
+        }
+        guard count >= 8 else { return nil }
+        return (min(sum.0 / count, 1), min(sum.1 / count, 1), min(sum.2 / count, 1))
     }
 }
 

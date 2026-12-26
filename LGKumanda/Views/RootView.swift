@@ -336,8 +336,11 @@ struct RemoteView: View {
                     .disabled(!connected || !keysAvailable)
                 RemoteButton(title: "Giriş", symbol: "rectangle.on.rectangle", showsTitle: false) { sources = true }
                     .disabled(!connected)
-                RemoteButton(title: "Ayarlar", symbol: "gearshape", showsTitle: false) { client.key(.settings) }
-                    .disabled(!connected || !keysAvailable)
+                RemoteButton(title: "Ayarlar", symbol: "gearshape", showsTitle: false) {
+                    // A box shown on the TV gets its own settings key; otherwise the TV's settings open.
+                    if box.handles(foregroundAppID: client.foregroundAppID) { client.key(.settings) } else { client.openSettings() }
+                }
+                    .disabled(!connected)
             }
             HStack(spacing: 10) {
                 RemoteButton(title: "Geri sar", symbol: "backward.fill", showsTitle: false) { client.media(.rewind) }

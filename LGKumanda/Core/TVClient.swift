@@ -477,6 +477,21 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
     private func sendRouted(_ action: RoutedControl) {
         switch action { case .request(let uri): command(uri); case .key(let key): self.key(key) }
     }
+    /// Opens the TV's settings: the settings app itself (works on every webOS version and
+    /// needs no pointer connection), with the quick-settings key as the fallback.
+    func openSettings() {
+        let token = generation
+        Task {
+            do {
+                _ = try await request("system.launcher/launch", ["id": "com.palm.app.settings"])
+                AppLog.log("tv", "settings app opened")
+            } catch {
+                guard generation == token else { return }
+                AppLog.log("tv", "settings app failed: \(error.localizedDescription); sending QMENU")
+                if pointerReady { key(.settings) } else { self.error = "TV ayarları açılamadı. TV'nin kendi kumandasındaki ayarlar tuşunu kullan." }
+            }
+        }
+    }
     func launchApp(_ id: String) async throws {
         guard apps.contains(where: { $0.id == id }) else { throw Failure.message("Uygulama bu TV'de bulunamadı. Uygulama listesini yenile.") }
         _ = try await request("system.launcher/launch", ["id": id])

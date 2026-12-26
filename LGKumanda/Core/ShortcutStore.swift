@@ -20,6 +20,30 @@ struct TVShortcut: Codable, Equatable, Identifiable {
         if name.contains("netflix") { return "play.rectangle" }
         return "square.grid.2x2"
     }
+    /// The colour people know the app by, as red/green/blue (0–1); nil when unknown, then the
+    /// tile takes its colour from the TV's icon. Colours only: no brand artwork in the app.
+    var knownTint: (Double, Double, Double)? {
+        if kind == .input { return (0.42, 0.45, 0.55) }
+        let name = (targetID + " " + title).lowercased()
+        let table: [([String], (Double, Double, Double))] = [
+            (["netflix"], (0.90, 0.04, 0.08)),
+            (["youtube"], (1.00, 0.00, 0.00)),
+            (["spotify"], (0.11, 0.73, 0.33)),
+            (["amazon", "prime video", "primevideo"], (0.00, 0.66, 0.88)),
+            (["disney"], (0.07, 0.24, 0.81)),
+            (["appletv", "apple tv"], (0.55, 0.55, 0.58)),
+            (["browser", "tarayıcı"], (0.16, 0.48, 1.00)),
+            (["exxen"], (0.98, 0.78, 0.00)),
+            (["blutv", "blu tv"], (0.00, 0.47, 0.95)),
+            (["tabii"], (0.93, 0.12, 0.26)),
+            (["tod", "beinconnect"], (0.42, 0.18, 0.65)),
+            (["gain"], (0.98, 0.33, 0.13)),
+            (["mubi"], (0.10, 0.10, 0.10)),
+            (["twitch"], (0.57, 0.27, 1.00)),
+            (["tvplus", "tv+"], (0.95, 0.55, 0.10)),
+        ]
+        return table.first { entry in entry.0.contains { name.contains($0) } }?.1
+    }
     static func suggested(apps: [TVItem], inputs: [TVItem] = []) -> [TVShortcut] {
         let patterns: [(String, [String])] = [
             ("Netflix", ["netflix"]),
