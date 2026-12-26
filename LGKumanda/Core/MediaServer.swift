@@ -5,10 +5,23 @@ import Network
 /// Only files registered here are served, each under an unguessable path, and only while the
 /// "Fotoğraf ve video" screen is open. Byte ranges are supported so the TV can seek.
 final class MediaServer: @unchecked Sendable {
+    /// A file served where it is, or bytes made in memory (a photo turned into JPEG).
     struct Item: Sendable {
-        let file: URL
+        var file: URL?
+        var data: Data?
         let mime: String
         let kind: DLNA.Kind
+        init(file: URL, mime: String, kind: DLNA.Kind) { self.file = file; self.mime = mime; self.kind = kind }
+        init(data: Data, mime: String, kind: DLNA.Kind) { self.data = data; self.mime = mime; self.kind = kind }
+        var size: Int64? {
+            if let data { return Int64(data.count) }
+            guard let file else { return nil }
+            return (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value
+        }
+        var pathExtension: String {
+            if let file { return file.pathExtension.lowercased() }
+            return mime == "image/jpeg" ? "jpg" : "bin"
+        }
     }
 
     private let queue = DispatchQueue(label: "com.ertugrul.LGKumanda.media")
@@ -65,7 +78,7 @@ final class MediaServer: @unchecked Sendable {
 
     /// Registers `item` and returns its path ("/m/<random>.<ext>").
     func publish(_ item: Item) -> String {
-        let path = "/m/\(UUID().uuidString.lowercased()).\(item.file.pathExtension.lowercased())"
+        let path = "/m/\(UUID().uuidString.lowercased()).\(item.pathExtension)"
         queue.sync { items[path] = item }
         return path
     }
@@ -96,15 +109,22 @@ final class MediaServer: @unchecked Sendable {
     }
 
     private func respond(_ connection: NWConnection, to request: MediaRequest?) {
-        guard let request, let item = items[request.path],
-              let size = (try? FileManager.default.attributesOfItem(atPath: item.file.path)[.size] as? NSNumber)?.int64Value else {
+        guard let request, let item = items[request.path], let size = item.size else {
             send(connection, head: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", body: nil)
             return
         }
         let reply = MediaRequest.reply(for: request, size: size, mime: item.mime, kind: item.kind)
         AppLog.log("cast", "\(request.method) \(reply.status) \(request.range ?? "-")")
-        guard request.method == "GET", let range = reply.range, let handle = try? FileHandle(forReadingFrom: item.file) else {
+        guard request.method == "GET", let range = reply.range else {
             send(connection, head: reply.head, body: nil)
+            return
+        }
+        if let data = item.data {
+            send(connection, head: reply.head, body: data.subdata(in: Int(range.lowerBound)..<Int(range.upperBound + 1)))
+            return
+        }
+        guard let file = item.file, let handle = try? FileHandle(forReadingFrom: file) else {
+            send(connection, head: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", body: nil)
             return
         }
         try? handle.seek(toOffset: UInt64(range.lowerBound))

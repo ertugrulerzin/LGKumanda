@@ -15,7 +15,7 @@ settings:
     SWIFT_VERSION: '5.0'
     DEVELOPMENT_TEAM: PBY9P5GVFB
     MARKETING_VERSION: '1.3'
-    CURRENT_PROJECT_VERSION: '37'
+    CURRENT_PROJECT_VERSION: '38'
     TARGETED_DEVICE_FAMILY: '1'
 targets:
   LGKumanda:
@@ -34,6 +34,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSPhotoLibraryUsageDescription: Fotoğraf ve videolarını TV'de göstermek için erişim gerekir. Hiçbir şey internete gönderilmez; yalnızca evdeki TV'ye gider.
         NSLocalNetworkUsageDescription: Televizyonu ve TV kutusunu bulmak ve kumanda etmek için yerel ağ erişimi gerekir.
         NSBonjourServices: [_androidtvremote2._tcp]
         NSAppTransportSecurity:

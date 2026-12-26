@@ -1,50 +1,60 @@
 import AVFoundation
-import CoreTransferable
 import Foundation
-import PhotosUI
+import ImageIO
+import Photos
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// A photo or video picked on the phone, prepared as a file the TV can open.
-struct CastItem: Identifiable, Equatable {
-    let id = UUID()
-    let kind: DLNA.Kind
-    let file: URL
-    let mime: String
-    let thumbnail: UIImage?
-    let title: String
-    var size: Int64? { (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value }
-    static func == (a: CastItem, b: CastItem) -> Bool { a.id == b.id }
-}
+/// Something on the phone to show on the TV, used where it is: a photo library item or a file
+/// from Files. Nothing is copied into the app beforehand.
+enum CastSource: Identifiable, Equatable {
+    case asset(PHAsset)
+    case file(URL)
 
-/// A picked video handed over as a file (no photo library permission needed).
-struct PickedMovie: Transferable {
-    let url: URL
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(contentType: .movie) { SentTransferredFile($0.url) } importing: { received in
-            let copy = MediaCast.folder.appendingPathComponent(UUID().uuidString + "." + (received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension))
-            try FileManager.default.createDirectory(at: MediaCast.folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: received.file, to: copy)
-            return PickedMovie(url: copy)
+    var id: String {
+        switch self {
+        case .asset(let asset): return "asset:" + asset.localIdentifier
+        case .file(let url): return "file:" + url.absoluteString
         }
+    }
+
+    var kind: DLNA.Kind {
+        switch self {
+        case .asset(let asset): return asset.mediaType == .video ? .video : .photo
+        case .file(let url): return CastSource.type(of: url).conforms(to: .image) ? .photo : .video
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .asset(let asset): return asset.mediaType == .video ? "Video" : "Fotoğraf"
+        case .file(let url): return url.deletingPathExtension().lastPathComponent
+        }
+    }
+
+    static func type(of url: URL) -> UTType {
+        (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension) ?? .data
     }
 }
 
-/// Sends picked photos and videos to the TV's own player over DLNA, one at a time.
+/// Sends photos and videos to the TV's own player over DLNA, one at a time.
 @MainActor @Observable final class MediaCast {
-    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Cast", isDirectory: true)
     /// Photos are made no larger than a 4K screen: smaller files open faster on the TV.
     static let longestSide: CGFloat = 3840
+    /// Formats sent unchanged; anything else (HEIC, …) is turned into JPEG first.
+    static let tvImageTypes: [UTType] = [.jpeg, .png]
 
-    private(set) var items: [CastItem] = []
+    /// The list being shown, in order: next/previous and the slideshow walk through it.
+    private(set) var items: [CastSource] = []
     private(set) var current: Int?
-    private(set) var preparing = 0
     private(set) var sending = false
     private(set) var error: String?
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
     private(set) var playing = false
+    /// The video's file once known, for AirPlay playback.
+    private(set) var videoURL: URL?
     var slideshow = false { didSet { scheduleSlide() } }
 
     @ObservationIgnored private let server = MediaServer()
@@ -53,134 +63,67 @@ struct PickedMovie: Transferable {
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private var slide: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var host: String?
 
-    var currentItem: CastItem? { current.flatMap { items.indices.contains($0) ? items[$0] : nil } }
+    var currentItem: CastSource? { current.flatMap { items.indices.contains($0) ? items[$0] : nil } }
 
     func clearError() { error = nil }
 
-    // MARK: Picking
-
-    func add(_ picked: [PhotosPickerItem]) async {
-        preparing += picked.count
-        for item in picked {
-            defer { preparing -= 1 }
-            do {
-                if let prepared = try await Self.prepare(item) { items.append(prepared) }
-                else { error = "Bu öğe açılamadı." }
-            } catch {
-                AppLog.log("cast", "prepare failed \(error.localizedDescription)")
-                self.error = "Seçilen öğe hazırlanamadı. \(error.localizedDescription)"
-            }
-        }
-    }
-
-    func remove(_ item: CastItem) {
-        guard let index = items.firstIndex(of: item) else { return }
-        if index == current { stop() }
-        try? FileManager.default.removeItem(at: item.file)
-        items.remove(at: index)
-        if let current, current > index { self.current = current - 1 }
-    }
-
-    nonisolated static func prepare(_ item: PhotosPickerItem) async throws -> CastItem? {
-        let types = item.supportedContentTypes
-        if types.contains(where: { $0.conforms(to: .movie) }) {
-            guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { return nil }
-            return await video(movie.url)
-        }
-        guard let data = try await item.loadTransferable(type: Data.self) else { return nil }
-        return try photo(data)
-    }
-
-    /// Any photo (HEIC too) as an upright JPEG, at most 4K: every TV opens that.
-    nonisolated static func photo(_ data: Data) throws -> CastItem? {
-        guard let image = UIImage(data: data) else { return nil }
-        let size = image.size
-        let scale = min(1, longestSide / max(size.width, size.height, 1))
-        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        let upright = UIGraphicsImageRenderer(size: target, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
-        guard let jpeg = upright.jpegData(compressionQuality: 0.88) else { return nil }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent(UUID().uuidString + ".jpg")
-        try jpeg.write(to: file)
-        let thumb = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 240 * target.height / max(target.width, 1)), format: format)
-            .image { context in upright.draw(in: context.format.bounds) }
-        return CastItem(kind: .photo, file: file, mime: "image/jpeg", thumbnail: thumb, title: "Fotoğraf")
-    }
-
-    /// A video as MP4 when it can be rewrapped without re-encoding (iPhone videos are MOV);
-    /// TVs accept MP4 more readily. Otherwise the original file is sent.
-    nonisolated static func video(_ source: URL) async -> CastItem {
-        let asset = AVURLAsset(url: source)
-        var file = source
-        var mime = source.pathExtension.lowercased() == "mp4" ? "video/mp4" : "video/quicktime"
-        if source.pathExtension.lowercased() != "mp4",
-           let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) {
-            let output = source.deletingPathExtension().appendingPathExtension("mp4")
-            export.outputURL = output
-            export.outputFileType = .mp4
-            await export.export()
-            if export.status == .completed {
-                try? FileManager.default.removeItem(at: source)
-                file = output
-                mime = "video/mp4"
-            } else {
-                AppLog.log("cast", "mp4 rewrap failed \(export.error?.localizedDescription ?? "")")
-            }
-        }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 240, height: 240)
-        let thumb = try? await generator.image(at: .zero).image
-        return CastItem(kind: .video, file: file, mime: mime, thumbnail: thumb.map(UIImage.init(cgImage:)), title: "Video")
-    }
-
     // MARK: Sending
 
-    /// Opens item `index` on the TV at `host`.
-    func show(_ index: Int, host: String?) async {
+    /// Shows `items[index]` on the TV at `host`; `items` becomes the list next/previous follow.
+    func show(_ index: Int, of items: [CastSource], host: String?) async {
+        self.items = items
+        await show(index, host: host)
+    }
+
+    private func show(_ index: Int, host: String?) async {
         guard items.indices.contains(index) else { return }
         guard let host, TVProtocol.validHost(host) else { error = "Önce Cihazlar'dan bir TV seç."; return }
+        self.host = host
         generation += 1
         let run = generation
-        let item = items[index]
+        let source = items[index]
         current = index
         sending = true
         error = nil
         poll?.cancel()
         slide?.cancel()
-        position = 0; duration = 0; playing = false
+        position = 0; duration = 0; playing = false; videoURL = nil
         defer { if run == generation { sending = false } }
         do {
-            let renderer = try await renderer(for: host)
+            async let found = renderer(for: host)
+            let item = try await Self.servable(source)
+            let renderer = try await found
+            guard run == generation else { return }
             let port = try await server.start()
             guard let phone = Self.phoneAddress(near: host) else { throw DLNA.Failure.notFound }
-            let path = server.publish(MediaServer.Item(file: item.file, mime: item.mime, kind: item.kind))
+            let path = server.publish(item)
             guard let url = URL(string: "http://\(phone):\(port)\(path)") else { return }
-            AppLog.log("cast", "open \(item.kind) \(item.mime) \(item.size ?? 0) bytes")
-            try await renderer.open(url, title: item.title, mime: item.mime, kind: item.kind, size: item.size)
-            guard run == generation else { return }
+            AppLog.log("cast", "open \(source.kind) \(item.mime) \(item.size ?? 0) bytes")
+            if source.kind == .video { videoURL = item.file }
+            try await renderer.open(url, title: source.title, mime: item.mime, kind: source.kind, size: item.size)
+            guard run == generation else { server.withdraw(path); return }
             if let previous = published { server.withdraw(previous) }
             published = path
             playing = true
             UIApplication.shared.isIdleTimerDisabled = true
-            if item.kind == .video { follow(renderer, run: run) } else { scheduleSlide() }
+            if source.kind == .video { follow(renderer, run: run) } else { scheduleSlide() }
         } catch {
             guard run == generation else { return }
             AppLog.log("cast", "show failed \(error.localizedDescription)")
-            if !(error is DLNA.Failure) { renderer = nil }
+            if !(error is DLNA.Failure) && !(error is Failure) { renderer = nil }
+            current = nil
             self.error = (error as? LocalizedError)?.errorDescription ?? "TV'ye gönderilemedi. \(error.localizedDescription)"
         }
     }
 
-    func next(host: String?) async {
+    func next() async {
         guard !items.isEmpty else { return }
         await show(((current ?? -1) + 1) % items.count, host: host)
     }
 
-    func previous(host: String?) async {
+    func previous() async {
         guard !items.isEmpty else { return }
         await show(((current ?? 1) - 1 + items.count) % items.count, host: host)
     }
@@ -200,27 +143,149 @@ struct PickedMovie: Transferable {
         do { try await renderer.seek(to: target) } catch { self.error = (error as? LocalizedError)?.errorDescription }
     }
 
-    /// Stops the TV's player and stops serving files.
+    /// Stops the TV's player and stops serving the file.
     func stop() {
         generation += 1
         poll?.cancel(); slide?.cancel()
-        let renderer = renderer?.renderer
-        if current != nil, let renderer { Task { try? await renderer.stop() } }
+        if current != nil, let renderer = renderer?.renderer { Task { try? await renderer.stop() } }
         current = nil
         playing = false
         sending = false
+        videoURL = nil
         if let published { server.withdraw(published) }
         published = nil
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
-    /// Leaving the screen: the TV stops and the prepared copies are deleted.
+    /// Leaving the screen: the TV stops and the server closes.
     func close() {
         stop()
         server.stop()
-        for item in items { try? FileManager.default.removeItem(at: item.file) }
-        items.removeAll()
     }
+
+    // MARK: Preparing
+
+    /// What the server gives the TV for `source`. Videos and TV-ready images are served from
+    /// where they are; other images become an upright JPEG in memory.
+    nonisolated static func servable(_ source: CastSource) async throws -> MediaServer.Item {
+        switch source {
+        case .file(let url):
+            try local(url)
+            let type = CastSource.type(of: url)
+            if type.conforms(to: .image) {
+                if tvImageTypes.contains(where: { type.conforms(to: $0) }), !needsShrinking(url) {
+                    return MediaServer.Item(file: url, mime: type.preferredMIMEType ?? "image/jpeg", kind: .photo)
+                }
+                guard let data = try? Data(contentsOf: url), let jpeg = jpeg(data) else { throw Failure.unreadable }
+                return MediaServer.Item(data: jpeg, mime: "image/jpeg", kind: .photo)
+            }
+            return MediaServer.Item(file: url, mime: videoMIME(url), kind: .video)
+        case .asset(let asset):
+            if asset.mediaType == .video {
+                let url = try await videoFile(asset)
+                return MediaServer.Item(file: url, mime: videoMIME(url), kind: .video)
+            }
+            let data = try await imageData(asset)
+            guard let jpeg = jpeg(data) else { throw Failure.unreadable }
+            return MediaServer.Item(data: jpeg, mime: "image/jpeg", kind: .photo)
+        }
+    }
+
+    /// A file in iCloud Drive (or another provider) is downloaded first; reading waits for it.
+    nonisolated static func local(_ url: URL) throws {
+        var failure: NSError?
+        var readable = false
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &failure) { _ in
+            readable = FileManager.default.isReadableFile(atPath: url.path)
+        }
+        if let failure { throw failure }
+        if !readable { throw Failure.unreadable }
+    }
+
+    enum Failure: LocalizedError {
+        case unreadable, unavailable
+        var errorDescription: String? {
+            switch self {
+            case .unreadable: return "Bu dosya açılamadı."
+            case .unavailable: return "Bu öğe telefonda yok ve iCloud'dan indirilemedi."
+            }
+        }
+    }
+
+    /// iPhone videos are MOV; their container is the same family as MP4 and TVs that refuse
+    /// "video/quicktime" accept them as MP4.
+    nonisolated static func videoMIME(_ url: URL) -> String {
+        switch url.pathExtension.lowercased() {
+        case "mkv": return "video/x-matroska"
+        case "avi": return "video/x-msvideo"
+        case "webm": return "video/webm"
+        case "ts", "m2ts": return "video/mp2t"
+        default: return "video/mp4"
+        }
+    }
+
+    nonisolated static func needsShrinking(_ url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return true }
+        let width = properties[kCGImagePropertyPixelWidth] as? CGFloat ?? 0
+        let height = properties[kCGImagePropertyPixelHeight] as? CGFloat ?? 0
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        return max(width, height) > longestSide || orientation != 1
+    }
+
+    /// Any image (HEIC too) as an upright JPEG, at most 4K: every TV opens that.
+    nonisolated static func jpeg(_ data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: longestSide]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: image).jpegData(compressionQuality: 0.88)
+    }
+
+    nonisolated static func imageData(_ asset: PHAsset) async throws -> Data {
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        return try await withCheckedThrowingContinuation { continuation in
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, info in
+                if let data { continuation.resume(returning: data) }
+                else { continuation.resume(throwing: (info?[PHImageErrorKey] as? Error) ?? Failure.unavailable) }
+            }
+        }
+    }
+
+    /// The video's own file in the library. Edited or slow-motion videos have none; those are
+    /// written once to a temporary file.
+    nonisolated static func videoFile(_ asset: PHAsset) async throws -> URL {
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        let video: AVAsset = try await withCheckedThrowingContinuation { continuation in
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, info in
+                if let video { continuation.resume(returning: video) }
+                else { continuation.resume(throwing: (info?[PHImageErrorKey] as? Error) ?? Failure.unavailable) }
+            }
+        }
+        if let url = (video as? AVURLAsset)?.url { return url }
+        guard let export = AVAssetExportSession(asset: video, presetName: AVAssetExportPresetHighestQuality) else { throw Failure.unavailable }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Cast", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let output = folder.appendingPathComponent(asset.localIdentifier.replacingOccurrences(of: "/", with: "-") + ".mp4")
+        if FileManager.default.fileExists(atPath: output.path) { return output }
+        export.outputURL = output
+        export.outputFileType = .mp4
+        await export.export()
+        guard export.status == .completed else {
+            AppLog.log("cast", "video export failed \(export.error?.localizedDescription ?? "")")
+            throw Failure.unavailable
+        }
+        return output
+    }
+
+    // MARK: Following
 
     private func renderer(for host: String) async throws -> DLNARenderer {
         if let renderer, renderer.host == host { return renderer.renderer }
@@ -255,8 +320,8 @@ struct PickedMovie: Transferable {
         let run = generation
         slide = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
-            guard let self, !Task.isCancelled, run == self.generation, let host = self.renderer?.host else { return }
-            await self.next(host: host)
+            guard let self, !Task.isCancelled, run == self.generation else { return }
+            await self.next()
         }
     }
 

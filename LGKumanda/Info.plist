@@ -37,6 +37,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Televizyonu ve TV kutusunu bulmak ve kumanda etmek için yerel ağ erişimi gerekir.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Fotoğraf ve videolarını TV'de göstermek için erişim gerekir. Hiçbir şey internete gönderilmez; yalnızca evdeki TV'ye gider.</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

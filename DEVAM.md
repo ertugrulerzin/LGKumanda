@@ -124,3 +124,4 @@ Kaldığımız yer ve sıradaki işler. Yeni oturumda önce bunu oku.
 - Önceki/sonraki, 6 sn slayt gösterisi, video için oynat/duraklat, konum çubuğu, 10 sn geri/30 sn ileri, durdur. Videolarda ayrıca "AirPlay ile oynat" (sistem oynatıcısı).
 - Kayıtlar "cast" alanında (renderer adresi, HTTP istekleri, hata nedenleri).
 - Testler: MediaCastTests (9; sahte TV ile SOAP akışı, sunucu Range, JPEG). Gerçek TV'de denenmedi.
+- 26 Aralık (kullanıcı: fotoğraf TV'de açıldı): seçip uygulamaya alma kaldırıldı. Ekranda "Fotoğraflar" (fotoğraf arşivi uygulama içinde, yeniden eskiye; dokununca TV'de; NSPhotoLibraryUsageDescription, sınırlı erişimde "Değiştir") ve "Dosyalar" (fileImporter; dosya bulunduğu yerden, güvenlik kapsamlı erişimle sunulur, iCloud'dakiler önce indirilir). Videolar ve 4K altı dik JPEG/PNG olduğu gibi sunulur; HEIC ve büyük resimler bellekte JPEG'e çevrilir. MOV "video/mp4" olarak bildirilir. 1.3 (38).

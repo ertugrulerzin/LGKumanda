@@ -58,8 +58,19 @@ final class RemoteLayoutTests: XCTestCase {
         XCTAssertTrue(app.buttons["remoteCast"].waitForExistence(timeout: 8))
         app.buttons["remoteCast"].tap()
         XCTAssertTrue(app.navigationBars["Fotoğraf ve video"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["castPick"].isHittable)
+        // Photos come straight from the library; the first run asks for access.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow Full Access", "Tam Erişime İzin Ver"] where springboard.buttons[label].waitForExistence(timeout: 2) {
+            springboard.buttons[label].tap()
+        }
+        XCTAssertTrue(app.buttons["Fotoğraf"].firstMatch.waitForExistence(timeout: 5))
         attach(app, "fotograf-video")
+        app.buttons["Fotoğraf"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Durdur"].waitForExistence(timeout: 5), "the now-showing bar appears")
+        attach(app, "fotograf-gonderiliyor")
+        app.buttons["Dosyalar"].tap()
+        XCTAssertTrue(app.buttons["castFiles"].waitForExistence(timeout: 3))
+        attach(app, "dosyalar")
         app.navigationBars["Fotoğraf ve video"].buttons["Bitti"].tap()
         XCTAssertTrue(app.buttons["remoteCast"].waitForExistence(timeout: 3))
     }

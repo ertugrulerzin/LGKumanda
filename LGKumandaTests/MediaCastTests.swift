@@ -117,17 +117,62 @@ final class MediaCastTests: XCTestCase {
         XCTAssertEqual((gone as? HTTPURLResponse)?.statusCode, 404)
     }
 
-    func testPhotosBecomeUprightJPEGsNoLargerThan4K() throws {
+    func testImagesBecomeUprightJPEGsNoLargerThan4K() throws {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 5000, height: 2500)).image { context in
             UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 5000, height: 2500))
         }
-        let item = try XCTUnwrap(try MediaCast.photo(try XCTUnwrap(image.pngData())))
-        defer { try? FileManager.default.removeItem(at: item.file) }
-        XCTAssertEqual(item.mime, "image/jpeg")
-        let written = try XCTUnwrap(UIImage(contentsOfFile: item.file.path))
+        let jpeg = try XCTUnwrap(MediaCast.jpeg(try XCTUnwrap(image.pngData())))
+        let written = try XCTUnwrap(UIImage(data: jpeg))
         XCTAssertEqual(written.size.width * written.scale, 3840)
         XCTAssertEqual(written.size.height * written.scale, 1920)
-        XCTAssertNil(try MediaCast.photo(Data("not an image".utf8)))
+        XCTAssertNil(MediaCast.jpeg(Data("not an image".utf8)))
+    }
+
+    func testFilesAreServedInPlaceUnlessTheTVCannotOpenThem() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func picture(_ size: CGSize) -> UIImage {
+            UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { c in
+                UIColor.blue.setFill(); c.fill(CGRect(origin: .zero, size: size))
+            }
+        }
+        let small = folder.appendingPathComponent("small.jpg")
+        try XCTUnwrap(picture(CGSize(width: 800, height: 600)).jpegData(compressionQuality: 0.8)).write(to: small)
+        let smallItem = try await MediaCast.servable(.file(small))
+        XCTAssertEqual(smallItem.file, small, "a TV-ready JPEG is sent as it is")
+        XCTAssertEqual(smallItem.mime, "image/jpeg")
+
+        let large = folder.appendingPathComponent("large.png")
+        try XCTUnwrap(picture(CGSize(width: 6000, height: 3000)).pngData()).write(to: large)
+        let largeItem = try await MediaCast.servable(.file(large))
+        XCTAssertNil(largeItem.file, "a picture larger than 4K is made smaller in memory")
+        XCTAssertEqual(largeItem.mime, "image/jpeg")
+
+        let movie = folder.appendingPathComponent("tatil.MOV")
+        try Data([0, 0, 0, 20]).write(to: movie)
+        let movieItem = try await MediaCast.servable(.file(movie))
+        XCTAssertEqual(movieItem.file, movie)
+        XCTAssertEqual(movieItem.kind, .video)
+        XCTAssertEqual(movieItem.mime, "video/mp4")
+        XCTAssertEqual(CastSource.file(movie).title, "tatil")
+
+        let missing = folder.appendingPathComponent("yok.mp4")
+        do { _ = try await MediaCast.servable(.file(missing)); XCTFail("a missing file must fail") } catch {}
+    }
+
+    func testServerGivesBytesMadeInMemory() async throws {
+        let server = MediaServer(wifiOnly: false)
+        let port = try await server.start()
+        defer { server.stop() }
+        let bytes = Data(repeating: 7, count: 5000)
+        let path = server.publish(.init(data: bytes, mime: "image/jpeg", kind: .photo))
+        XCTAssertTrue(path.hasSuffix(".jpg"))
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
+        request.setValue("bytes=10-19", forHTTPHeaderField: "Range")
+        let (part, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 206)
+        XCTAssertEqual(part.count, 10)
     }
 
     func testOpeningSendsTheAddressThenPlayAndRetriesAfterStop() async throws {
