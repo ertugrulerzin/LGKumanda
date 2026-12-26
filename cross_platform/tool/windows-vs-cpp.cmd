@@ -1,9 +1,16 @@
 @echo off
 rem Installs what the Windows build of Kumanda needs: the "Desktop development with C++"
 rem workload of Visual Studio 2026. Double-click; Windows asks for administrator approval.
-net session >nul 2>&1
+set "SELF=%~f0"
+rem High integrity (S-1-16-12288) means the window already runs as administrator.
+whoami /groups | find "S-1-16-12288" >nul
 if errorlevel 1 (
-  powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath %~f0"
+  if "%~1"=="elevated" (
+    echo Yonetici izni alinamadi. Dosyaya sag tiklayip "Yonetici olarak calistir"i sec.
+    pause
+    exit /b 1
+  )
+  powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath $env:SELF -ArgumentList 'elevated'"
   exit /b
 )
 set VSI="C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe"
