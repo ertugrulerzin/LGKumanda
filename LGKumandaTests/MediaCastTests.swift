@@ -43,6 +43,24 @@ final class MediaCastTests: XCTestCase {
         XCTAssertTrue(XMLParser(data: Data(envelope.utf8)).parse())
     }
 
+    func testWebVideosGoToTheTVWithTheirOwnAddress() async throws {
+        let hls = try XCTUnwrap(WebVideo.parse(["url": "https://cdn.example.com/a/master.m3u8", "title": "Maç"]))
+        XCTAssertEqual(MediaCast.webMIME(hls), "application/x-mpegURL")
+        let mp4 = try XCTUnwrap(WebVideo.parse(["url": "https://cdn.example.com/v.mp4"]))
+        XCTAssertEqual(MediaCast.webMIME(mp4), "video/mp4")
+        XCTAssertEqual(CastSource.web(hls).kind, .video)
+        XCTAssertEqual(CastSource.web(hls).title, "Maç")
+
+        FakeRenderer.reset(failFirstSet: false)
+        URLProtocol.registerClass(FakeRenderer.self)
+        defer { URLProtocol.unregisterClass(FakeRenderer.self) }
+        let renderer = DLNARenderer(control: URL(string: "http://192.168.1.9:1086/AVTransport/control")!)
+        try await renderer.open(hls.url, title: hls.title, mime: MediaCast.webMIME(hls), kind: .video, size: nil)
+        XCTAssertTrue(FakeRenderer.bodies[0].contains("<CurrentURI>https://cdn.example.com/a/master.m3u8</CurrentURI>"))
+        XCTAssertTrue(FakeRenderer.bodies[0].contains("application/x-mpegURL"))
+        XCTAssertFalse(FakeRenderer.bodies[0].contains("size="), "a web video's size is unknown")
+    }
+
     func testTimesRoundTrip() {
         XCTAssertEqual(DLNA.seconds("1:02:03"), 3723)
         XCTAssertEqual(DLNA.seconds("0:00:05.500"), 5.5)

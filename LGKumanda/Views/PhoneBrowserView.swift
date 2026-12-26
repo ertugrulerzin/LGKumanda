@@ -9,6 +9,8 @@ struct PhoneBrowserView: View {
     @State private var page = PhoneBrowserPage()
     /// Why the TV touch pad is open; nil when closed.
     @State private var touchPad: TouchPadReason?
+    /// A page video playing in the TV's own player (DLNA), controlled from here.
+    @State private var webCast = MediaCast()
     private let screen = TVScreen.shared
     var body: some View {
         PhoneWebView(start: start, page: page, mediaBlocked: { pressed in
@@ -16,6 +18,8 @@ struct PhoneBrowserView: View {
                 let choice = TVScreenSync.pick(pressed: pressed, found: page.catalog.videos)
                 let pageURL = page.url
                 Task { await screen.play(choice, page: pageURL) }
+            } else if let choice = TVScreenSync.pick(pressed: pressed, found: page.catalog.videos), client.selected != nil {
+                playOnTV(choice)
             } else if touchPad == nil { touchPad = .videos }
         }, scrolled: { ratio, y in
             if screen.isConnected { screen.scroll(to: ratio) } else { page.followScroll(y, client: client) }
@@ -33,6 +37,7 @@ struct PhoneBrowserView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let video = screen.video { TVScreenVideoBar(video: video, close: { screen.stopVideo() }) }
+            else if let item = webCast.currentItem { WebCastBar(cast: webCast, title: item.title) }
             else { controls }
         }
         .sheet(item: $touchPad, onDismiss: { client.stopPointerMotion() }) { reason in
@@ -51,7 +56,23 @@ struct PhoneBrowserView: View {
         .onChange(of: screen.isConnected) { _, connected in
             if connected, let url = page.url ?? Optional(start) { screen.show(url) }
         }
-        .onDisappear { page.cancelForwarding(); screen.browserClosed() }
+        .onDisappear { page.cancelForwarding(); screen.browserClosed(); webCast.close() }
+    }
+    /// The pressed video goes straight to the TV's player; the TV's media viewer is the second
+    /// try, and the list of found videos opens only when neither takes it.
+    private func playOnTV(_ video: WebVideo) {
+        Task {
+            await webCast.show(0, of: [.web(video)], host: client.selected?.host)
+            guard let failure = webCast.error else { return }
+            webCast.clearError()
+            AppLog.log("cast", "web video via DLNA failed: \(failure)")
+            do {
+                guard client.state == .connected else { throw TVClient.Failure.message(failure) }
+                try await client.openWebVideo(video)
+            } catch {
+                if touchPad == nil { touchPad = .videos }
+            }
+        }
     }
     private var status: String {
         if screen.isConnected {
@@ -298,6 +319,41 @@ private struct PhoneWebView: UIViewRepresentable {
 }
 
 /// Controls for a page video playing on the TV screen.
+/// Controls for a page video playing in the TV's own player.
+struct WebCastBar: View {
+    let cast: MediaCast
+    let title: String
+    @State private var dragging: Double?
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                if cast.sending { ProgressView() }
+                Text(cast.sending ? "TV'ye gönderiliyor…" : title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                Button { cast.stop() } label: { Label("Durdur", systemImage: "stop.fill").font(.subheadline) }
+                    .accessibilityIdentifier("webCastStop")
+            }
+            if cast.duration > 0 {
+                Slider(value: Binding(get: { dragging ?? cast.position }, set: { dragging = $0 }),
+                       in: 0...max(cast.duration, 1)) { editing in
+                    if !editing, let target = dragging { Task { await cast.seek(to: target) }; dragging = nil }
+                }.accessibilityLabel("Videoda konum")
+                HStack {
+                    Text(TVScreenVideoBar.clock(dragging ?? cast.position)); Spacer(); Text(TVScreenVideoBar.clock(cast.duration))
+                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 28) {
+                Button { Task { await cast.seek(to: cast.position - 10) } } label: { Image(systemName: "gobackward.10").font(.title2) }
+                    .disabled(cast.duration <= 0).accessibilityLabel("10 saniye geri")
+                Button { Task { await cast.toggle() } } label: { Image(systemName: cast.playing ? "pause.fill" : "play.fill").font(.title) }
+                    .disabled(cast.sending).accessibilityLabel(cast.playing ? "Duraklat" : "Oynat")
+                Button { Task { await cast.seek(to: cast.position + 10) } } label: { Image(systemName: "goforward.10").font(.title2) }
+                    .disabled(cast.duration <= 0).accessibilityLabel("10 saniye ileri")
+            }.frame(minHeight: 44)
+        }.padding(.horizontal, 16).padding(.vertical, 10).background(Theme.surface)
+    }
+}
+
 struct TVScreenVideoBar: View {
     let video: TVScreenVideo
     let close: () -> Void

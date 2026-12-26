@@ -11,11 +11,14 @@ import UniformTypeIdentifiers
 enum CastSource: Identifiable, Equatable {
     case asset(PHAsset)
     case file(URL)
+    /// A video found on a web page: the TV opens its address itself.
+    case web(WebVideo)
 
     var id: String {
         switch self {
         case .asset(let asset): return "asset:" + asset.localIdentifier
         case .file(let url): return "file:" + url.absoluteString
+        case .web(let video): return "web:" + video.id
         }
     }
 
@@ -23,6 +26,7 @@ enum CastSource: Identifiable, Equatable {
         switch self {
         case .asset(let asset): return asset.mediaType == .video ? .video : .photo
         case .file(let url): return CastSource.type(of: url).conforms(to: .image) ? .photo : .video
+        case .web: return .video
         }
     }
 
@@ -30,6 +34,7 @@ enum CastSource: Identifiable, Equatable {
         switch self {
         case .asset(let asset): return asset.mediaType == .video ? "Video" : "Fotoğraf"
         case .file(let url): return url.deletingPathExtension().lastPathComponent
+        case .web(let video): return video.title
         }
     }
 
@@ -92,6 +97,17 @@ enum CastSource: Identifiable, Equatable {
         position = 0; duration = 0; playing = false; videoURL = nil
         defer { if run == generation { sending = false } }
         do {
+            if case .web(let video) = source {
+                let renderer = try await renderer(for: host)
+                guard run == generation else { return }
+                AppLog.log("cast", "open web \(video.mimeType) \(video.url.host ?? "")")
+                try await renderer.open(video.url, title: video.title, mime: Self.webMIME(video), kind: .video, size: nil)
+                guard run == generation else { return }
+                playing = true
+                UIApplication.shared.isIdleTimerDisabled = true
+                follow(renderer, run: run)
+                return
+            }
             async let found = renderer(for: host)
             let item = try await Self.servable(source)
             let renderer = try await found
@@ -180,6 +196,8 @@ enum CastSource: Identifiable, Equatable {
                 return MediaServer.Item(data: jpeg, mime: "image/jpeg", kind: .photo)
             }
             return MediaServer.Item(file: url, mime: videoMIME(url), kind: .video)
+        case .web:
+            throw Failure.unreadable
         case .asset(let asset):
             if asset.mediaType == .video {
                 let url = try await videoFile(asset)
@@ -214,6 +232,11 @@ enum CastSource: Identifiable, Equatable {
 
     /// iPhone videos are MOV; their container is the same family as MP4 and TVs that refuse
     /// "video/quicktime" accept them as MP4.
+    /// HLS is announced with the name TV players know best.
+    nonisolated static func webMIME(_ video: WebVideo) -> String {
+        video.mimeType.contains("mpegurl") ? "application/x-mpegURL" : video.mimeType
+    }
+
     nonisolated static func videoMIME(_ url: URL) -> String {
         switch url.pathExtension.lowercased() {
         case "mkv": return "video/x-matroska"

@@ -11,6 +11,8 @@ import 'browser.dart';
 import 'devices.dart';
 import 'shell.dart';
 import 'box_remote.dart';
+import '../core/media_cast.dart';
+import 'media_cast.dart';
 
 class RemotePage extends StatefulWidget {
   const RemotePage({
@@ -556,6 +558,22 @@ class TVRemotePage extends StatelessWidget {
                   label: const Text('TV’de web sayfası aç'),
                 ),
               ),
+              if (MediaLibrary.supported) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey('openMediaCast'),
+                  onPressed: client.selected == null
+                      ? null
+                      : () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => MediaCastPage(client: client),
+                          ),
+                        ),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Fotoğraf ve video gönder'),
+                ),
+              ],
               const SizedBox(height: 16),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
