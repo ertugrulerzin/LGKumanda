@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'desktop_library.dart';
 import 'dlna.dart';
 import 'media_server.dart';
 import 'protocol.dart';
@@ -69,7 +70,13 @@ class MediaLibrary {
     : _channel = channel ?? const MethodChannel('lgkumanda/media');
   final MethodChannel _channel;
 
-  static bool get supported => !kIsWeb && Platform.isAndroid;
+  static bool get supported =>
+      !kIsWeb && (Platform.isAndroid || Platform.isWindows);
+
+  /// The gallery and picker of this platform: MediaStore on Android, the
+  /// Pictures and Videos folders and the file dialog on Windows.
+  static MediaLibrary platform() =>
+      !kIsWeb && Platform.isWindows ? DesktopLibrary() : MediaLibrary();
 
   Future<String> access() async =>
       await _channel.invokeMethod<String>('access') ?? 'denied';
@@ -119,7 +126,7 @@ class _ChannelReader implements MediaReader {
 /// Sends photos and videos to the TV's own player over DLNA, one at a time.
 class MediaCast extends ChangeNotifier {
   MediaCast({MediaLibrary? library, MediaServer? server})
-    : library = library ?? MediaLibrary(),
+    : library = library ?? MediaLibrary.platform(),
       _server = server ?? MediaServer();
 
   final MediaLibrary library;
