@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// The favourite apps and inputs as large tiles, three across, with the TV's own icons.
 struct ShortcutStrip: View {
     @EnvironmentObject private var client: TVClient
     @EnvironmentObject private var shortcuts: ShortcutStore
@@ -10,27 +11,70 @@ struct ShortcutStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(items) { item in
-                        RemoteButton(title: item.title, symbol: item.symbol) {
-                            launching = item.id
-                            Task {
-                                defer { launching = nil }
-                                do { try await client.activate(item) } catch { client.error = error.localizedDescription }
-                            }
-                        }.frame(width: 108)
-                            .disabled(client.state != .connected || launching != nil || !available(item))
-                            .accessibilityIdentifier("shortcut.\(item.id)")
-                            .contextMenu {
-                                Button("Kısayolu kaldır", systemImage: "star.slash", role: .destructive) {
-                                    if let tv = client.selected { shortcuts.remove(item.id, tv: tv.id) }
-                                }
-                            }
+                        tile(item)
+                            .containerRelativeFrame(.horizontal, count: 3, spacing: 10)
                     }
                 }
-            }.accessibilityElement(children: .contain).accessibilityLabel("Ana ekran kısayolları")
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .accessibilityElement(children: .contain).accessibilityLabel("Ana ekran kısayolları")
         }
+    }
+    private func tile(_ item: TVShortcut) -> some View {
+        Button {
+            launching = item.id
+            Task {
+                defer { launching = nil }
+                do { try await client.activate(item) } catch { client.error = error.localizedDescription }
+            }
+        } label: {
+            VStack(spacing: 8) {
+                ShortcutIcon(url: icon(item), symbol: item.symbol)
+                Text(item.title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 84)
+            .glass(RoundedRectangle(cornerRadius: 18))
+            .overlay { if launching == item.id { ProgressView().tint(.white) } }
+        }
+        .buttonStyle(PressStyle())
+        .disabled(client.state != .connected || launching != nil || !available(item))
+        .opacity(client.state == .connected && available(item) ? 1 : 0.45)
+        .accessibilityLabel(item.title)
+        .accessibilityIdentifier("shortcut.\(item.id)")
+        .contextMenu {
+            Button("Kısayolu kaldır", systemImage: "star.slash", role: .destructive) {
+                if let tv = client.selected { shortcuts.remove(item.id, tv: tv.id) }
+            }
+        }
+    }
+    private func icon(_ item: TVShortcut) -> URL? {
+        (item.kind == .app ? client.apps : client.inputs).first { $0.id == item.targetID }?.icon
     }
     private func available(_ item: TVShortcut) -> Bool {
         (item.kind == .app ? client.apps : client.inputs).contains { $0.id == item.targetID }
+    }
+}
+
+/// The TV's picture for an app (fetched from the TV), or a symbol until it arrives.
+struct ShortcutIcon: View {
+    let url: URL?
+    let symbol: String
+    var body: some View {
+        Group {
+            if let url {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image { image.resizable().scaledToFit() }
+                    else { Image(systemName: symbol).font(.title2) }
+                }
+            } else {
+                Image(systemName: symbol).font(.title2)
+            }
+        }
+        .foregroundStyle(.white.opacity(0.9))
+        .frame(width: 36, height: 36)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
     }
 }
 

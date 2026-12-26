@@ -645,7 +645,8 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                     guard let id else { return nil }
                     return TVItem(id: id, title: row["title"] as? String ?? row["label"] as? String ?? row["channelName"] as? String ?? id,
                                   detail: field == "devices" ? id.replacingOccurrences(of: "_", with: " ") : row["channelNumber"] as? String ?? "",
-                                  simplinkName: field == "devices" ? TVProtocol.simplinkName(row) : nil)
+                                  simplinkName: field == "devices" ? TVProtocol.simplinkName(row) : nil,
+                                  icon: TVItem.icon(from: row, host: selected?.host))
                 }
                 if field == "launchPoints" { apps = items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
                 else if field == "devices" { inputs = items }

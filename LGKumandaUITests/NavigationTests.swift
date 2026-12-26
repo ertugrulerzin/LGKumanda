@@ -8,7 +8,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(netflix.waitForExistence(timeout:12))
         capture("Ana ekran kısayolları")
         let original = netflix.label
-        app.navigationBars["Kumanda"].buttons["Kısayolları düzenle"].tap()
+        app.buttons["editShortcuts"].tap()
         app.buttons["editShortcut.app:netflix"].tap()
         let name = app.alerts.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout:3))

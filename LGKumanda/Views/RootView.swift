@@ -35,6 +35,8 @@ struct RemoteButton: View {
     var symbol: String? = nil
     var prominent = false
     var color: Color? = nil
+    /// Remote keys show only their symbol; the title stays for VoiceOver and tests.
+    var showsTitle = true
     let action: () -> Void
     @AppStorage("haptics") private var haptics = true
     @Environment(\.isEnabled) private var isEnabled
@@ -45,15 +47,20 @@ struct RemoteButton: View {
         } label: {
             VStack(spacing: 5) {
                 if let symbol { Image(systemName: symbol).font(.title3.weight(.medium)) }
-                Text(title).font(symbol == nil ? .body.weight(.semibold) : .caption.weight(.medium))
+                if showsTitle || symbol == nil {
+                    Text(title).font(symbol == nil ? .body.weight(.semibold) : .caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .foregroundStyle(prominent ? Color.white : (color ?? Color.primary))
-            .background(prominent ? Theme.accent : Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .frame(maxWidth: .infinity, minHeight: showsTitle ? 56 : 50)
+            .foregroundStyle(prominent ? Color.white : (color ?? Color.white.opacity(0.9)))
+            .background {
+                if prominent { RoundedRectangle(cornerRadius: 16).fill(Theme.accent.gradient) }
+                else { Glass(shape: RoundedRectangle(cornerRadius: 16)) }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(PressStyle())
-        .opacity(isEnabled ? 1 : 0.45)
+        .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(title)
     }
 }
@@ -106,31 +113,18 @@ struct RemoteView: View {
             }
             // Inside the navigation stack, so the page above knows the room the banner takes.
             .adBanner()
-            .background(Theme.background)
+            .background(RemoteBackdrop())
+            .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("Kumanda")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { followTV() }
             .onChange(of: client.foregroundAppID) { _, _ in followTV() }
             .onChange(of: box.boxes) { _, _ in followTV() }
             .toolbar {
-                if boxShown == nil {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { touchMode.toggle() } label: {
-                            Image(systemName: touchMode ? "dpad" : "hand.point.up.left")
-                        }
-                        .accessibilityLabel(touchMode ? "Yön tuşlarına geç" : "Dokunmatik yüzeye geç")
-                        .accessibilityIdentifier("touchModeToggle")
-                        .disabled(!connected)
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { casting = true } label: { Image(systemName: "photo.on.rectangle.angled") }
                         .accessibilityLabel("Fotoğraf ve video gönder").accessibilityIdentifier("remoteCast")
                         .disabled(client.selected == nil)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { editingShortcuts = true } label: { Image(systemName: "star") }
-                        .accessibilityLabel("Kısayolları düzenle").disabled(client.selected == nil)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -160,8 +154,8 @@ struct RemoteView: View {
         if abs(target - diameter) >= 1 { diameter = target }
     }
     private func page(diameter: CGFloat) -> some View {
-        VStack(spacing: 12) {
-            connection
+        VStack(spacing: 14) {
+            header
             if !box.pairedBoxes.isEmpty { targetPicker }
             banner
             if let id = boxShown {
@@ -177,22 +171,44 @@ struct RemoteView: View {
 
     // MARK: Header
 
-    private var connection: some View {
-        Button(action: openDevices) {
-            HStack(spacing: 10) {
-                Circle().fill(connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(client.selected?.name ?? "Televizyonunu ekle").font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-                    Text(client.selected == nil ? "Aynı Wi-Fi üzerinden bağlan" : client.connectionLabel + (connected ? " · " + client.controlLabel : ""))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    /// The TV's name and state, with the power key and "Daha fazla" beside it.
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button(action: openDevices) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(client.selected?.name ?? "Televizyonunu ekle").font(.title2.weight(.bold)).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 6) {
+                        Circle().fill(connected ? Theme.on : Color.secondary).frame(width: 7, height: 7)
+                        Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
-                Spacer(minLength: 0)
-                if client.state == .connecting || client.state == .pairing { ProgressView() }
-                else { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 14).frame(minHeight: 50)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-        }.buttonStyle(.plain).accessibilityIdentifier("connectionCard")
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Cihazları açar")
+            .accessibilityIdentifier("connectionCard")
+            if client.state == .connecting || client.state == .pairing { ProgressView() }
+            Button { more = true } label: {
+                Image(systemName: "ellipsis").font(.title3.weight(.semibold)).frame(width: 46, height: 46)
+                    .foregroundStyle(.white.opacity(0.9)).glass(Circle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Daha fazla").accessibilityIdentifier("remoteMore")
+            PowerKey(on: connected, busy: client.waking, title: powerTitle) {
+                if connected { powerOff = true } else { client.wake() }
+            }
+            .disabled(client.waking).accessibilityIdentifier("tvPower")
+        }
+        .padding(.top, 4)
+    }
+    private var status: String {
+        guard client.selected != nil else { return "Aynı Wi-Fi üzerinden bağlan" }
+        return connected ? "Açık · " + client.controlLabel : client.connectionLabel
     }
     /// One short line at most; the HDMI warning opens its help.
     @ViewBuilder private var banner: some View {
@@ -278,16 +294,31 @@ struct RemoteView: View {
     // MARK: TV remote
 
     private func tvRemote(diameter: CGFloat) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             HStack(spacing: 10) {
-                RemoteButton(title: powerTitle, symbol: "power", color: Theme.accent) {
-                    if connected { powerOff = true } else { client.wake() }
-                }.disabled(client.waking).accessibilityIdentifier("tvPower")
-                RemoteButton(title: "Giriş", symbol: "rectangle.on.rectangle") { sources = true }.disabled(!connected)
-                RemoteButton(title: client.muted ? "Sesi aç" : "Sessiz", symbol: client.muted ? "speaker.slash.fill" : "speaker.wave.2") {
-                    client.command("audio/setMute", ["mute": !client.muted])
-                }.disabled(!connected)
-                RemoteButton(title: "Daha fazla", symbol: "ellipsis.circle") { more = true }.accessibilityIdentifier("remoteMore")
+                Picker("Kumanda biçimi", selection: $touchMode) {
+                    Text("Tuşlar").tag(false)
+                    Text("Dokunmatik").tag(true)
+                }
+                .pickerStyle(.segmented).frame(maxWidth: 230)
+                .accessibilityIdentifier("touchModeToggle")
+                .disabled(!connected)
+                Spacer(minLength: 0)
+                Button { editingShortcuts = true } label: {
+                    Image(systemName: "pencil").font(.subheadline.weight(.semibold)).frame(width: 44, height: 36)
+                        .foregroundStyle(.white.opacity(0.85)).glass(Capsule())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Kısayolları düzenle").accessibilityIdentifier("editShortcuts")
+                .disabled(client.selected == nil)
+                Button { client.command("audio/setMute", ["mute": !client.muted]) } label: {
+                    Image(systemName: client.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.subheadline.weight(.semibold)).frame(width: 44, height: 36)
+                        .foregroundStyle(client.muted ? Theme.accent : .white.opacity(0.85)).glass(Capsule())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(client.muted ? "Sesi aç" : "Sessiz")
+                .disabled(!connected)
             }
             if touchMode, connected {
                 if client.isHDMIActive { Text("HDMI: işaretçisiz gezinme").font(.caption).foregroundStyle(.secondary) }
@@ -299,29 +330,34 @@ struct RemoteView: View {
                 navigationCluster(diameter: 150)
             }.frame(maxWidth: .infinity).disabled(!connected)
             HStack(spacing: 10) {
-                RemoteButton(title: "Geri", symbol: "arrow.uturn.backward") { client.key(.back) }
-                RemoteButton(title: "Ana ekran", symbol: "house", prominent: true) { client.key(.home) }
-                RemoteButton(title: "Ayarlar", symbol: "gearshape") { client.key(.settings) }
-            }.disabled(!connected || !keysAvailable)
+                RemoteButton(title: "Geri", symbol: "arrow.uturn.backward", showsTitle: false) { client.key(.back) }
+                    .disabled(!connected || !keysAvailable)
+                RemoteButton(title: "Ana ekran", symbol: "house", showsTitle: false) { client.key(.home) }
+                    .disabled(!connected || !keysAvailable)
+                RemoteButton(title: "Giriş", symbol: "rectangle.on.rectangle", showsTitle: false) { sources = true }
+                    .disabled(!connected)
+                RemoteButton(title: "Ayarlar", symbol: "gearshape", showsTitle: false) { client.key(.settings) }
+                    .disabled(!connected || !keysAvailable)
+            }
             HStack(spacing: 10) {
-                RemoteButton(title: "Geri sar", symbol: "backward.fill") { client.media(.rewind) }
-                RemoteButton(title: "Oynat", symbol: "play.fill") { client.media(.play) }
-                RemoteButton(title: "Duraklat", symbol: "pause.fill") { client.media(.pause) }
-                RemoteButton(title: "İleri sar", symbol: "forward.fill") { client.media(.fastForward) }
+                RemoteButton(title: "Geri sar", symbol: "backward.fill", showsTitle: false) { client.media(.rewind) }
+                RemoteButton(title: "Oynat", symbol: "play.fill", showsTitle: false) { client.media(.play) }
+                RemoteButton(title: "Duraklat", symbol: "pause.fill", showsTitle: false) { client.media(.pause) }
+                RemoteButton(title: "İleri sar", symbol: "forward.fill", showsTitle: false) { client.media(.fastForward) }
             }.disabled(!connected || !mediaAvailable)
         }
     }
     private func navigationCluster(diameter: CGFloat) -> some View {
         HStack(spacing: 12) {
-            Rocker(title: "SES", value: client.volume.map(String.init) ?? "—", plus: "plus", minus: "minus",
-                   increaseLabel: "Sesi artır", decreaseLabel: "Sesi azalt",
-                   increase: { client.command("audio/volumeUp") }, decrease: { client.command("audio/volumeDown") }).frame(width: 56)
+            Rocker(title: "CH", value: nil, plus: "plus", minus: "minus",
+                   increaseLabel: "Sonraki kanal", decreaseLabel: "Önceki kanal",
+                   increase: { client.channel(up: true) }, decrease: { client.channel(up: false) }).frame(width: 58)
+                .disabled(client.controlContext != .television && !keysAvailable)
             if touchMode { TouchPad(forceCursorless: client.isHDMIActive).frame(width: diameter, height: diameter).disabled(!keysAvailable) }
             else { DirectionPad(diameter: diameter).disabled(!keysAvailable) }
-            Rocker(title: "KANAL", value: nil, plus: "chevron.up", minus: "chevron.down",
-                   increaseLabel: "Sonraki kanal", decreaseLabel: "Önceki kanal",
-                   increase: { client.channel(up: true) }, decrease: { client.channel(up: false) }).frame(width: 56)
-                .disabled(client.controlContext != .television && !keysAvailable)
+            Rocker(title: "SES", value: client.volume.map(String.init) ?? "—", plus: "plus", minus: "minus",
+                   increaseLabel: "Sesi artır", decreaseLabel: "Sesi azalt",
+                   increase: { client.command("audio/volumeUp") }, decrease: { client.command("audio/volumeDown") }).frame(width: 58)
         }.fixedSize(horizontal: true, vertical: false)
     }
 }
@@ -340,16 +376,57 @@ struct DirectionPad: View {
             HStack(spacing: 0) {
                 direction("Sol", symbol: "chevron.left", key: .left).frame(width: edge, height: centerSize)
                 Button { press(.enter) } label: {
-                    Text("OK").font(.title2.weight(.semibold)).foregroundStyle(.white)
-                        .frame(width: centerSize, height: centerSize).background(Theme.accent, in: Circle())
+                    Text("OK").font(.title2.weight(.bold)).foregroundStyle(.white)
+                        .frame(width: centerSize, height: centerSize)
+                        .background {
+                            Circle().fill(LinearGradient(colors: [Color(white: 0.24), Color(white: 0.11)], startPoint: .top, endPoint: .bottom))
+                                .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                                .shadow(color: .black.opacity(0.55), radius: 10, y: 6)
+                        }
                 }.buttonStyle(PressStyle()).accessibilityLabel("Tamam")
                 direction("Sağ", symbol: "chevron.right", key: .right).frame(width: edge, height: centerSize)
             }
             direction("Aşağı", symbol: "chevron.down", key: .down).frame(width: centerSize, height: edge)
-        }.frame(width: diameter, height: diameter).background(Theme.surface, in: Circle())
+        }
+        .frame(width: diameter, height: diameter)
+        .background {
+            Circle()
+                .fill(RadialGradient(colors: [Color(white: 0.30), Color(white: 0.13), Color(white: 0.08)],
+                                     center: UnitPoint(x: 0.4, y: 0.25), startRadius: 0, endRadius: diameter * 0.75))
+                .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .shadow(color: .black.opacity(0.6), radius: 22, y: 12)
+        }
     }
     private func direction(_ title: String, symbol: String, key: RemoteKey) -> some View {
         Button { press(key) } label: { Image(systemName: symbol).font(.title2.weight(.medium)).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
-            .buttonStyle(PressStyle()).foregroundStyle(.primary).accessibilityLabel(title)
+            .buttonStyle(PressStyle()).foregroundStyle(.white.opacity(0.8)).accessibilityLabel(title)
+    }
+}
+
+
+/// The round power key: a green ring and glow while the TV is on.
+struct PowerKey: View {
+    let on: Bool
+    let busy: Bool
+    let title: String
+    let action: () -> Void
+    @AppStorage("haptics") private var haptics = true
+    var body: some View {
+        Button {
+            if haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+            action()
+        } label: {
+            Image(systemName: "power").font(.title2.weight(.semibold))
+                .foregroundStyle(on ? Theme.on : .white.opacity(0.85))
+                .frame(width: 56, height: 56)
+                .background {
+                    Circle().fill(on ? Theme.on.opacity(0.14) : .white.opacity(0.07))
+                        .overlay(Circle().strokeBorder(on ? Theme.on.opacity(0.75) : .white.opacity(0.18), lineWidth: 1.5))
+                        .shadow(color: on ? Theme.on.opacity(0.45) : .clear, radius: 12)
+                }
+                .overlay { if busy { ProgressView().tint(.white) } }
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(title)
     }
 }

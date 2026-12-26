@@ -122,7 +122,7 @@ struct Rocker: View {
             }.frame(minHeight: 44)
             Button(action: decrease) { Image(systemName: minus).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52) }
                 .accessibilityLabel(decreaseLabel)
-        }.foregroundStyle(.primary).frame(maxWidth: .infinity)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
+        }.foregroundStyle(.white.opacity(0.9)).frame(maxWidth: .infinity)
+            .glass(RoundedRectangle(cornerRadius: 29))
     }
 }

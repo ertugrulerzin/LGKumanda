@@ -16,6 +16,18 @@ struct TVItem: Identifiable, Equatable {
     var detail: String = ""
     /// SIMPLINK (HDMI-CEC) device the TV sees on this input, if any.
     var simplinkName: String? = nil
+    /// The TV's own picture for this app or input, served by the TV on the local network.
+    var icon: URL? = nil
+
+    /// The icon address from a launch-point or input row, only when the TV itself serves it.
+    static func icon(from row: [String: Any], host: String?) -> URL? {
+        for key in ["largeIcon", "icon"] {
+            guard let text = row[key] as? String, let url = URL(string: text),
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host, url.host == host else { continue }
+            return url
+        }
+        return nil
+    }
 }
 
 enum ConnectionState: Equatable {
