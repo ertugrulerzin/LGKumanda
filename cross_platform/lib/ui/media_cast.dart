@@ -70,7 +70,8 @@ class _MediaCastPageState extends State<MediaCastPage> {
 
   Future<Uint8List?> _thumb(String uri) async {
     if (_thumbs.containsKey(uri)) return _thumbs[uri];
-    final bytes = await cast.library.thumbnail(uri).catchError((_) => null);
+    var bytes = await cast.library.thumbnail(uri).catchError((_) => null);
+    if (bytes != null && bytes.isEmpty) bytes = null;
     _thumbs[uri] = bytes;
     while (_thumbs.length > 400) {
       _thumbs.remove(_thumbs.keys.first);
