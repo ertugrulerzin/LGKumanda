@@ -188,6 +188,13 @@ final class AddressRecoveryTests: XCTestCase {
         XCTAssertEqual(TVAddressRecovery.resolve(legacy, fingerprint: pin, candidates: [moved],
             fingerprints: [moved.host: otherPin], macs: [moved.host: "20:30:40:50:60:7A"]), .notFound, "The pin is still required")
         XCTAssertTrue(TVAddressRecovery.canRecover(legacy))
+        // Several saved MACs (cable and Wi-Fi): any of them identifies the TV.
+        legacy.mac = "D0:CD:BF:5D:FB:9A,20:30:40:50:60:7A"
+        guard case .found(let both) = TVAddressRecovery.resolve(legacy, fingerprint: pin, candidates: [moved, other],
+            fingerprints: fingerprints, macs: [moved.host: "20:30:40:50:60:7A", other.host: "AA:BB:CC:DD:EE:FF"]) else {
+            return XCTFail("Either saved MAC matches")
+        }
+        XCTAssertEqual(both.host, moved.host)
         legacy.mac = ""
         XCTAssertFalse(TVAddressRecovery.canRecover(legacy))
     }

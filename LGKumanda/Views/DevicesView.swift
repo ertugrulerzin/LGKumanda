@@ -222,7 +222,7 @@ struct DeviceEditor: View {
         guard !title.isEmpty else { validation = "Televizyonuna bir ad ver."; return }
         guard TVProtocol.validHost(address) else { validation = "Geçerli bir yerel IPv4 adresi gir. Örnek: 192.168.1.50"; return }
         let trimmedMAC = mac.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedMAC.isEmpty, (try? WakeOnLAN.packet(mac: trimmedMAC)) == nil { validation = "MAC adresini kontrol et. Örnek: AA:BB:CC:DD:EE:FF"; return }
+        if !trimmedMAC.isEmpty, WakeOnLAN.macList(trimmedMAC) == nil { validation = "MAC adresini kontrol et. Örnek: AA:BB:CC:DD:EE:FF (birden fazlaysa virgülle ayır)"; return }
         if !trimmedMAC.isEmpty {
             var test = in_addr()
             guard inet_pton(AF_INET, broadcast, &test) == 1 else { validation = "Yayın adresini kontrol et."; return }
@@ -231,7 +231,7 @@ struct DeviceEditor: View {
         if tv.host != address || tv.secure != secure {
             KeychainStore.delete("key.\(tv.id)"); KeychainStore.delete("cert.\(tv.id)")
         }
-        tv.name = title; tv.host = address; tv.secure = secure; tv.mac = trimmedMAC; tv.broadcast = broadcast
+        tv.name = title; tv.host = address; tv.secure = secure; tv.mac = WakeOnLAN.macList(trimmedMAC) ?? ""; tv.broadcast = broadcast
         client.save(tv); dismiss()
     }
 }

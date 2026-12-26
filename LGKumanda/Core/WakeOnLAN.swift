@@ -37,6 +37,9 @@ enum WakeOnLAN {
         }
         // Older firmware may expose only a single network interface.
         if candidates.count == 1 && status.isEmpty { return candidates[0] }
+        // Without a status (some TVs answer getStatus with 404) the adapter in use is unknown:
+        // keep every real one, cable first, and wake them all; a packet to the idle one is harmless.
+        if candidates.count > 1, status.isEmpty { return (candidates.map(\.mac).joined(separator: ","), nil) }
         // The address did not match (another format, or a second address): the one adapter
         // reported as connected is the one in use.
         let connected = ["wired", "wifi"].filter { ((status[$0] as? [String: Any])?["state"] as? String) == "connected" }
@@ -57,6 +60,21 @@ enum WakeOnLAN {
         }
         return parts.isEmpty ? "-" : parts.joined(separator: " ")
     }
+    /// The wake MACs in a saved field: one address or several separated by commas or spaces.
+    static func macs(_ field: String) -> [String] {
+        field.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }).reduce(into: [String]()) { list, part in
+            let mac = part.uppercased().replacingOccurrences(of: "-", with: ":")
+            guard (try? packet(mac: mac)) != nil, mac != "00:00:00:00:00:00", mac != "FF:FF:FF:FF:FF:FF", !list.contains(mac) else { return }
+            list.append(mac)
+        }
+    }
+    /// The field as typed, normalised; nil when any part is not a MAC address.
+    static func macList(_ field: String) -> String? {
+        let parts = field.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace })
+        let valid = macs(field)
+        guard !parts.isEmpty, valid.count == Set(parts.map { $0.uppercased().replacingOccurrences(of: "-", with: ":") }).count else { return nil }
+        return valid.joined(separator: ",")
+    }
     static func targets(host: String, broadcast: String, subnets: [LocalSubnet]) throws -> [String] {
         guard TVProtocol.validHost(host), LocalSubnet.number(broadcast) != nil,
               broadcast == "255.255.255.255" || TVProtocol.validHost(broadcast) else { throw Failure.invalidAddress }
@@ -75,7 +93,8 @@ enum WakeOnLAN {
     }
     @discardableResult
     static func send(mac: String, host: String, broadcast: String) async throws -> Delivery {
-        let data = try packet(mac: mac)
+        let packets = macs(mac).compactMap { try? packet(mac: $0) }
+        guard !packets.isEmpty else { throw Failure.invalidMAC }
         let destinations = try targets(host: host, broadcast: broadcast, subnets: LocalSubnet.wifi())
         let descriptor = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard descriptor >= 0 else { throw Failure.socket }
@@ -98,20 +117,25 @@ enum WakeOnLAN {
                     address.sin_family = sa_family_t(AF_INET)
                     address.sin_port = port.bigEndian
                     guard inet_pton(AF_INET, target, &address.sin_addr) == 1 else { continue }
-                    let sent = data.withUnsafeBytes { bytes in
-                        withUnsafePointer(to: &address) { pointer in
-                            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                                Darwin.sendto(descriptor, bytes.baseAddress, bytes.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    var outcome = "ok"
+                    for data in packets {
+                        let sent = data.withUnsafeBytes { bytes in
+                            withUnsafePointer(to: &address) { pointer in
+                                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                                    Darwin.sendto(descriptor, bytes.baseAddress, bytes.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                                }
                             }
                         }
+                        if sent == data.count {
+                            if target == host { delivery.unicast = true } else { delivery.broadcast = true }
+                        } else {
+                            outcome = String(cString: strerror(errno))
+                        }
                     }
-                    if sent == data.count {
-                        if target == host { delivery.unicast = true } else { delivery.broadcast = true }
-                    }
-                    if attempt == 0 { report.append("\(target):\(port)=" + (sent == data.count ? "ok" : String(cString: strerror(errno)))) }
+                    if attempt == 0 { report.append("\(target):\(port)=\(outcome)") }
                 }
             }
-            if attempt == 0 { AppLog.log("wake", "en0=\(wifi) " + report.joined(separator: " ")) }
+            if attempt == 0 { AppLog.log("wake", "en0=\(wifi) macs=\(packets.count) " + report.joined(separator: " ")) }
             if attempt < 2 { try await Task.sleep(for: .milliseconds(300)) }
         }
         guard delivery.unicast || delivery.broadcast else { throw Failure.send }

@@ -13,15 +13,16 @@ enum TVAddressRecovery {
                         macs: [String: String] = [:]) -> Result {
         guard saved.secure, validPin(fingerprint) else { return .notFound }
         let uuid = saved.deviceUUID.flatMap { UUID(uuidString: $0) != nil ? $0 : nil }
-        let mac = normalizedMAC(saved.mac)
-        guard uuid != nil || mac != nil else { return .notFound }
+        let savedMACs = WakeOnLAN.macs(saved.mac)
+        guard uuid != nil || !savedMACs.isEmpty else { return .notFound }
         let matches = Set(candidates.filter { candidate in
             guard TVProtocol.validHost(candidate.host), fingerprints[candidate.host] == fingerprint else { return false }
             if let uuid, candidate.deviceUUID == uuid { return true }
             // Without a UUID on either side, the MAC decides; a TV that reports a different
             // UUID is another TV even when its MAC was misread.
-            guard uuid == nil || candidate.deviceUUID == nil, let mac else { return false }
-            return normalizedMAC(macs[candidate.host] ?? "") == mac
+            guard uuid == nil || candidate.deviceUUID == nil, !savedMACs.isEmpty,
+                  let announced = normalizedMAC(macs[candidate.host] ?? "") else { return false }
+            return savedMACs.contains(announced)
         }.map(\.host))
         guard matches.count <= 1 else { return .ambiguous }
         guard let host = matches.first else { return .notFound }
@@ -31,7 +32,7 @@ enum TVAddressRecovery {
     }
 
     static func canRecover(_ saved: Television) -> Bool {
-        saved.secure && (saved.deviceUUID.flatMap { UUID(uuidString: $0) } != nil || normalizedMAC(saved.mac) != nil)
+        saved.secure && (saved.deviceUUID.flatMap { UUID(uuidString: $0) } != nil || !WakeOnLAN.macs(saved.mac).isEmpty)
     }
 
     static func validPin(_ fingerprint: String) -> Bool {
@@ -92,7 +93,7 @@ enum TVAddressRecovery {
 
     /// Wake MACs of pinned candidates without a matching UUID, asked only when they decide.
     private static func macs(for saved: Television, fingerprint: String, candidates: [Television], fingerprints: [String: String]) async -> [String: String] {
-        guard normalizedMAC(saved.mac) != nil else { return [:] }
+        guard !WakeOnLAN.macs(saved.mac).isEmpty else { return [:] }
         let hosts = candidates.filter { fingerprints[$0.host] == fingerprint && ($0.deviceUUID == nil || saved.deviceUUID == nil) }.map(\.host)
         guard !hosts.isEmpty else { return [:] }
         return await withTaskGroup(of: (String, String?).self) { group in

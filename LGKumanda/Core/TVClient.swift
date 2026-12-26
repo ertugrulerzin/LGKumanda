@@ -570,12 +570,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 throw Failure.message("TV işaretçi adresi geçerli değil.")
             }
             let input = session.webSocketTask(with: url); pointer = input; input.resume()
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask { try await input.ping() }
-                group.addTask { try await Task.sleep(for: .seconds(5)); throw Failure.timeout }
-                try await group.next()
-                group.cancelAll()
-            }
+            try await input.ping()
             guard generation == token else { return }
             pointerReady = true
             pointerReceiver = Task { [weak self] in
