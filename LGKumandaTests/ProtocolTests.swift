@@ -56,7 +56,13 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(identity.mac, "AA:BB:CC:DD:EE:02")
         XCTAssertEqual(identity.broadcast, "192.168.7.255")
         XCTAssertNil(WakeOnLAN.networkIdentity(info: info, status: [:], host: "192.168.5.40"))
-        XCTAssertNil(WakeOnLAN.networkIdentity(info: info, status: status, host: "192.168.5.41"))
+        // The address differs (a second address, another format): the only connected adapter wins.
+        let elsewhere = try XCTUnwrap(WakeOnLAN.networkIdentity(info: info, status: status, host: "192.168.5.41"))
+        XCTAssertEqual(elsewhere.mac, "AA:BB:CC:DD:EE:02")
+        XCTAssertNil(elsewhere.broadcast)
+        let bothConnected: [String: Any] = ["wired": ["state": "connected"], "wifi": ["state": "connected"]]
+        XCTAssertNil(WakeOnLAN.networkIdentity(info: info, status: bothConnected, host: "192.168.5.41"))
+        XCTAssertEqual(WakeOnLAN.describe(status), "wifi{state=connected,ipAddress=192.168.5.40} wired{state=disconnected}")
         XCTAssertNil(WakeOnLAN.networkIdentity(info: ["wifiInfo": ["macAddress": "00:00:00:00:00:00"]], status: [:], host: "192.168.5.40"))
     }
     @MainActor func testWakeFailureNamesTheBlockedBroadcast() {

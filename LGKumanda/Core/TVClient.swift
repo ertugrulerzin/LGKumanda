@@ -560,6 +560,9 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
         try? await send(TVProtocol.request(id: "power", uri: "com.webos.service.tvpower/power/getPowerState", subscribe: true))
         try? await send(TVProtocol.request(id: "audio", uri: "audio/getVolume", subscribe: true))
         try? await send(TVProtocol.request(id: "foreground", uri: "com.webos.applicationManager/getForegroundAppInfo", subscribe: true))
+        // The wake MAC first and on its own: a later step that stalls must not leave the
+        // TV without one (it cannot be read once the TV is off).
+        Task { await self.captureWakeIdentity(token: token) }
         do {
             let result = try await request("com.webos.service.networkinput/getPointerInputSocket")
             guard generation == token, let path = result["socketPath"] as? String, let url = URL(string: path),
@@ -567,7 +570,12 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 throw Failure.message("TV işaretçi adresi geçerli değil.")
             }
             let input = session.webSocketTask(with: url); pointer = input; input.resume()
-            try await input.ping()
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await input.ping() }
+                group.addTask { try await Task.sleep(for: .seconds(5)); throw Failure.timeout }
+                try await group.next()
+                group.cancelAll()
+            }
             guard generation == token else { return }
             pointerReady = true
             pointerReceiver = Task { [weak self] in
@@ -582,7 +590,6 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
         async let identity: Void = captureDeviceUUID(token: token)
         await refreshLibrary(reportErrors: false)
         await identity
-        await captureWakeIdentity(token: token)
     }
     private func captureDeviceUUID(token: UUID) async {
         guard generation == token, let tv = selected, tv.secure,
@@ -598,14 +605,29 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
     private func captureWakeIdentity(token: UUID) async {
         guard generation == token, let tv = selected else { return }
         var identity: (mac: String, broadcast: String?)?
-        if let info = try? await request("com.webos.service.connectionmanager/getinfo"), generation == token {
-            let status = (try? await request("com.webos.service.connectionmanager/getStatus")) ?? [:]
+        do {
+            let info = try await request("com.webos.service.connectionmanager/getinfo", timeout: .seconds(5))
+            var status: [String: Any] = [:]
+            do { status = try await request("com.webos.service.connectionmanager/getStatus", timeout: .seconds(5)) }
+            catch { AppLog.log("mac", "getStatus failed \(error.localizedDescription)") }
+            guard generation == token else { return }
+            AppLog.log("mac", "info \(WakeOnLAN.describe(info)) status \(WakeOnLAN.describe(status))")
             identity = WakeOnLAN.networkIdentity(info: info, status: status, host: tv.host)
+        } catch {
+            AppLog.log("mac", "getinfo failed \(error.localizedDescription)")
         }
         // Some firmware lists no usable MAC; the TV's DIAL reply names the one that wakes it.
-        if identity == nil, generation == token, let mac = await probeWakeMAC(tv.host) { identity = (mac, nil) }
+        if identity == nil, generation == token {
+            let mac = await probeWakeMAC(tv.host)
+            AppLog.log("mac", "dial \(mac ?? "none")")
+            if let mac { identity = (mac, nil) }
+        }
         guard generation == token, selected?.id == tv.id, let identity,
-              let index = televisions.firstIndex(where: { $0.id == tv.id }) else { return }
+              let index = televisions.firstIndex(where: { $0.id == tv.id }) else {
+            AppLog.log("mac", "not saved (saved=\(selected?.mac.isEmpty == false ? selected!.mac : "none"))")
+            return
+        }
+        AppLog.log("mac", "saved \(identity.mac) broadcast=\(identity.broadcast ?? "-")")
         var updated = televisions[index]
         updated.mac = identity.mac
         if updated.broadcast == "255.255.255.255", let broadcast = identity.broadcast { updated.broadcast = broadcast }

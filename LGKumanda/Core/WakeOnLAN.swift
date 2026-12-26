@@ -36,7 +36,26 @@ enum WakeOnLAN {
             candidates.append((mac.uppercased().replacingOccurrences(of: "-", with: ":"), nil))
         }
         // Older firmware may expose only a single network interface.
-        return candidates.count == 1 && status.isEmpty ? candidates[0] : nil
+        if candidates.count == 1 && status.isEmpty { return candidates[0] }
+        // The address did not match (another format, or a second address): the one adapter
+        // reported as connected is the one in use.
+        let connected = ["wired", "wifi"].filter { ((status[$0] as? [String: Any])?["state"] as? String) == "connected" }
+        if connected.count == 1, let entry = info[connected[0] + "Info"] as? [String: Any],
+           let mac = entry["macAddress"] as? String, (try? packet(mac: mac)) != nil,
+           !["00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"].contains(mac.uppercased().replacingOccurrences(of: "-", with: ":")) {
+            return (mac.uppercased().replacingOccurrences(of: "-", with: ":"), nil)
+        }
+        return nil
+    }
+    /// A short, log-safe summary of a connection-manager reply: adapters, state, address, MAC.
+    static func describe(_ reply: [String: Any]) -> String {
+        var parts: [String] = []
+        for key in reply.keys.sorted() {
+            guard let entry = reply[key] as? [String: Any] else { continue }
+            let fields = ["state", "ipAddress", "macAddress"].compactMap { name in (entry[name] as? String).map { "\(name)=\($0)" } }
+            parts.append("\(key){\(fields.joined(separator: ","))}")
+        }
+        return parts.isEmpty ? "-" : parts.joined(separator: " ")
     }
     static func targets(host: String, broadcast: String, subnets: [LocalSubnet]) throws -> [String] {
         guard TVProtocol.validHost(host), LocalSubnet.number(broadcast) != nil,
