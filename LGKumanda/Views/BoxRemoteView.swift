@@ -112,17 +112,25 @@ struct Rocker: View {
     let decreaseLabel: String
     let increase: () -> Void
     let decrease: () -> Void
+    /// A small symbol under the value (the speaker on the volume key).
+    var symbol: String? = nil
+    /// Stretched to this height, keys at the ends, the label in the middle.
+    var height: CGFloat? = nil
     var body: some View {
         VStack(spacing: 0) {
-            Button(action: increase) { Image(systemName: plus).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52) }
+            Button(action: increase) { Image(systemName: plus).font(.title2.weight(.medium)).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle()) }
                 .accessibilityLabel(increaseLabel)
-            VStack(spacing: 2) {
+            if height != nil { Spacer(minLength: 0) }
+            VStack(spacing: 4) {
                 Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
-                if let value { Text(value).font(.title3.weight(.semibold)).monospacedDigit() }
+                if let value { Text(value).font(.title2.weight(.bold)).monospacedDigit() }
+                if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(.white.opacity(0.7)) }
             }.frame(minHeight: 44)
-            Button(action: decrease) { Image(systemName: minus).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52) }
+            if height != nil { Spacer(minLength: 0) }
+            Button(action: decrease) { Image(systemName: minus).font(.title2.weight(.medium)).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle()) }
                 .accessibilityLabel(decreaseLabel)
         }.foregroundStyle(.white.opacity(0.9)).frame(maxWidth: .infinity)
-            .glass(RoundedRectangle(cornerRadius: 29))
+            .frame(height: height)
+            .glass(RoundedRectangle(cornerRadius: height == nil ? 29 : 22))
     }
 }

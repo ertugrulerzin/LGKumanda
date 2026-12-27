@@ -38,24 +38,27 @@ import SwiftUI
     }
 }
 
-/// Dark, night-friendly look: a deep navy page, glassy keys and one warm accent.
+/// Dark, night-friendly look: a near-black page, glassy keys and one teal accent.
 enum Theme {
-    static let accent = Color(red: 0.93, green: 0.36, blue: 0.52)
-    static let background = Color(red: 0.035, green: 0.043, blue: 0.09)
+    static let accent = Color(red: 0.16, green: 0.84, blue: 0.70)
+    static let background = Color(red: 0.03, green: 0.045, blue: 0.055)
     static let surface = Color.white.opacity(0.075)
-    /// The blue light at the top of the remote.
-    static let glow = Color(red: 0.13, green: 0.27, blue: 0.86)
+    /// The soft teal light behind the remote.
+    static let glow = Color(red: 0.06, green: 0.45, blue: 0.40)
     /// A TV that is on.
-    static let on = Color(red: 0.27, green: 0.86, blue: 0.52)
+    static let on = Color(red: 0.16, green: 0.88, blue: 0.70)
+    /// Text and symbols on a filled accent surface.
+    static let onAccent = Color(red: 0.02, green: 0.13, blue: 0.11)
 }
 
-/// The remote's page: deep navy with a soft blue light from the top.
+/// The remote's page: near black, with a faint teal light at the top and lower left.
 struct RemoteBackdrop: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.05, green: 0.08, blue: 0.22), Theme.background, Theme.background],
+            LinearGradient(colors: [Color(red: 0.06, green: 0.09, blue: 0.11), Theme.background, Theme.background],
                            startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.glow.opacity(0.45), .clear], center: .top, startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [Theme.glow.opacity(0.30), .clear], center: .top, startRadius: 0, endRadius: 380)
+            RadialGradient(colors: [Theme.glow.opacity(0.28), .clear], center: UnitPoint(x: 0, y: 0.85), startRadius: 0, endRadius: 360)
         }.ignoresSafeArea()
     }
 }

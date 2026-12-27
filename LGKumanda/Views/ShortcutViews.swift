@@ -1,26 +1,42 @@
 import SwiftUI
 import UIKit
 
-/// The favourite apps and inputs as large tiles, three across, with the TV's own icons.
+/// The favourite apps and inputs as square tiles, four across, with the TV's own icons,
+/// and a dashed "+" tile at the end to add more.
 struct ShortcutStrip: View {
     @EnvironmentObject private var client: TVClient
     @EnvironmentObject private var shortcuts: ShortcutStore
     @State private var launching: String?
     @State private var tints = TileTints.shared
+    var add: () -> Void = {}
+    @State private var width: CGFloat = 0
+    /// Four tiles and three gaps fill the row.
+    private var side: CGFloat { max(64, ((width - 30) / 4).rounded(.down)) }
     var body: some View {
         let items = shortcuts.items(for: client.selected?.id)
-        if !items.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(items) { item in
-                        tile(item)
-                            .containerRelativeFrame(.horizontal, count: 3, spacing: 10)
-                    }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(items) { item in
+                    tile(item).frame(width: side, height: (side * 0.86).rounded())
                 }
+                addTile.frame(width: side, height: (side * 0.86).rounded())
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityElement(children: .contain).accessibilityLabel("Ana ekran kısayolları")
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityElement(children: .contain).accessibilityLabel("Ana ekran kısayolları")
+    }
+    private var addTile: some View {
+        Button(action: add) {
+            Image(systemName: "plus").font(.title2.weight(.medium)).foregroundStyle(.white.opacity(0.6))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+                .contentShape(RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(PressStyle())
+        .disabled(client.selected == nil)
+        .accessibilityLabel("Kısayolları düzenle")
+        .accessibilityIdentifier("editShortcuts")
     }
     private func tile(_ item: TVShortcut) -> some View {
         Button {
@@ -37,7 +53,7 @@ struct ShortcutStrip: View {
                     .foregroundStyle(.white.opacity(0.92))
             }
             .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 84)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { TintedTile(tint: tint) }
             .overlay { if launching == item.id { ProgressView().tint(.white) } }
         }

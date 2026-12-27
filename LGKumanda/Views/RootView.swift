@@ -52,7 +52,7 @@ struct RemoteButton: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: showsTitle ? 56 : 50)
-            .foregroundStyle(prominent ? Color.white : (color ?? Color.white.opacity(0.9)))
+            .foregroundStyle(prominent ? Theme.onAccent : (color ?? Color.white.opacity(0.9)))
             .background {
                 if prominent { RoundedRectangle(cornerRadius: 16).fill(Theme.accent.gradient) }
                 else { Glass(shape: RoundedRectangle(cornerRadius: 16)) }
@@ -122,7 +122,7 @@ struct RemoteView: View {
             .onChange(of: box.boxes) { _, _ in followTV() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { casting = true } label: { Image(systemName: "photo.on.rectangle.angled") }
+                    Button { casting = true } label: { Image(systemName: "airplayvideo") }
                         .accessibilityLabel("Fotoğraf ve video gönder").accessibilityIdentifier("remoteCast")
                         .disabled(client.selected == nil)
                 }
@@ -154,14 +154,14 @@ struct RemoteView: View {
         if abs(target - diameter) >= 1 { diameter = target }
     }
     private func page(diameter: CGFloat) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             header
             if !box.pairedBoxes.isEmpty { targetPicker }
             banner
             if let id = boxShown {
                 BoxRemoteView(id: id, diameter: diameter)
             } else {
-                ShortcutStrip()
+                ShortcutStrip { editingShortcuts = true }
                 tvRemote(diameter: diameter)
             }
         }
@@ -204,6 +204,8 @@ struct RemoteView: View {
             }
             .disabled(client.waking).accessibilityIdentifier("tvPower")
         }
+        .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 12)
+        .glass(RoundedRectangle(cornerRadius: 24))
         .padding(.top, 4)
     }
     private var status: String {
@@ -255,7 +257,7 @@ struct RemoteView: View {
             Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.semibold)).lineLimit(1)
                 .padding(.horizontal, 14).frame(minHeight: 36)
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? Theme.onAccent : Color.primary)
                 .background(selected ? Theme.accent : Theme.surface, in: Capsule())
         }
         .buttonStyle(PressStyle())
@@ -294,32 +296,7 @@ struct RemoteView: View {
     // MARK: TV remote
 
     private func tvRemote(diameter: CGFloat) -> some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Picker("Kumanda biçimi", selection: $touchMode) {
-                    Text("Tuşlar").tag(false)
-                    Text("Dokunmatik").tag(true)
-                }
-                .pickerStyle(.segmented).frame(maxWidth: 230)
-                .accessibilityIdentifier("touchModeToggle")
-                .disabled(!connected)
-                Spacer(minLength: 0)
-                Button { editingShortcuts = true } label: {
-                    Image(systemName: "pencil").font(.subheadline.weight(.semibold)).frame(width: 44, height: 36)
-                        .foregroundStyle(.white.opacity(0.85)).glass(Capsule())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("Kısayolları düzenle").accessibilityIdentifier("editShortcuts")
-                .disabled(client.selected == nil)
-                Button { client.command("audio/setMute", ["mute": !client.muted]) } label: {
-                    Image(systemName: client.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.subheadline.weight(.semibold)).frame(width: 44, height: 36)
-                        .foregroundStyle(client.muted ? Theme.accent : .white.opacity(0.85)).glass(Capsule())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel(client.muted ? "Sesi aç" : "Sessiz")
-                .disabled(!connected)
-            }
+        VStack(spacing: 12) {
             if touchMode, connected {
                 if client.isHDMIActive { Text("HDMI: işaretçisiz gezinme").font(.caption).foregroundStyle(.secondary) }
                 else { PointerModePicker() }
@@ -328,7 +305,7 @@ struct RemoteView: View {
                 navigationCluster(diameter: diameter)
                 navigationCluster(diameter: min(diameter, 180))
                 navigationCluster(diameter: 150)
-            }.frame(maxWidth: .infinity).disabled(!connected)
+            }.frame(maxWidth: .infinity)
             HStack(spacing: 10) {
                 RemoteButton(title: "Geri", symbol: "arrow.uturn.backward", showsTitle: false) { client.key(.back) }
                     .disabled(!connected || !keysAvailable)
@@ -342,26 +319,112 @@ struct RemoteView: View {
                 }
                     .disabled(!connected)
             }
-            HStack(spacing: 10) {
-                RemoteButton(title: "Geri sar", symbol: "backward.fill", showsTitle: false) { client.media(.rewind) }
-                RemoteButton(title: "Oynat", symbol: "play.fill", showsTitle: false) { client.media(.play) }
-                RemoteButton(title: "Duraklat", symbol: "pause.fill", showsTitle: false) { client.media(.pause) }
-                RemoteButton(title: "İleri sar", symbol: "forward.fill", showsTitle: false) { client.media(.fastForward) }
-            }.disabled(!connected || !mediaAvailable)
+            mediaBar
         }
     }
+    /// Playback keys on one glass strip, with mute at its end.
+    private var mediaBar: some View {
+        HStack(spacing: 0) {
+            Group {
+                mediaKey("Geri sar", symbol: "backward.fill") { client.media(.rewind) }
+                mediaKey("Oynat", symbol: "play.fill") { client.media(.play) }
+                mediaKey("Duraklat", symbol: "pause.fill") { client.media(.pause) }
+                mediaKey("İleri sar", symbol: "forward.fill") { client.media(.fastForward) }
+            }.disabled(!connected || !mediaAvailable)
+            Button { client.command("audio/setMute", ["mute": !client.muted]) } label: {
+                Image(systemName: client.muted ? "speaker.slash.fill" : "speaker.slash")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(client.muted ? Theme.onAccent : .white.opacity(0.8))
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(client.muted ? Theme.accent : .white.opacity(0.08)))
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(client.muted ? "Sesi aç" : "Sessiz")
+            .accessibilityIdentifier("remoteMute")
+            .disabled(!connected)
+            .opacity(connected ? 1 : 0.4)
+            .padding(.leading, 4)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .glass(RoundedRectangle(cornerRadius: 24))
+    }
+    private func mediaKey(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        MediaKey(title: title, symbol: symbol, action: action)
+    }
+    /// Tuşlar / Dokunmatik above the pad, inside the same panel.
+    private var modeToggle: some View {
+        HStack(spacing: 2) {
+            modeSegment("Tuşlar", selected: !touchMode) { touchMode = false }
+            modeSegment("Dokunmatik", selected: touchMode) { touchMode = true }
+        }
+        .padding(3)
+        .background(Capsule().fill(.black.opacity(0.3)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Kumanda biçimi")
+        .accessibilityIdentifier("touchModeToggle")
+        .disabled(!connected)
+    }
+    private func modeSegment(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.55))
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .background {
+                    if selected {
+                        Capsule().fill(Theme.accent.opacity(0.22))
+                            .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.35), lineWidth: 1))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
     private func navigationCluster(diameter: CGFloat) -> some View {
-        HStack(spacing: 12) {
+        let panel = diameter + 30 + 10 + 24
+        return HStack(spacing: 10) {
             Rocker(title: "CH", value: nil, plus: "plus", minus: "minus",
                    increaseLabel: "Sonraki kanal", decreaseLabel: "Önceki kanal",
-                   increase: { client.channel(up: true) }, decrease: { client.channel(up: false) }).frame(width: 58)
-                .disabled(client.controlContext != .television && !keysAvailable)
-            if touchMode { TouchPad(forceCursorless: client.isHDMIActive).frame(width: diameter, height: diameter).disabled(!keysAvailable) }
-            else { DirectionPad(diameter: diameter).disabled(!keysAvailable) }
+                   increase: { client.channel(up: true) }, decrease: { client.channel(up: false) }, height: panel).frame(width: 62)
+                .disabled(!connected || (client.controlContext != .television && !keysAvailable))
+            VStack(spacing: 10) {
+                modeToggle
+                Group {
+                    if touchMode { TouchPad(forceCursorless: client.isHDMIActive).frame(width: diameter, height: diameter).disabled(!keysAvailable) }
+                    else { DirectionPad(diameter: diameter).disabled(!keysAvailable) }
+                }.disabled(!connected)
+            }
+            .padding(12)
+            .frame(width: diameter + 24)
+            .glass(RoundedRectangle(cornerRadius: 26))
             Rocker(title: "SES", value: client.volume.map(String.init) ?? "—", plus: "plus", minus: "minus",
                    increaseLabel: "Sesi artır", decreaseLabel: "Sesi azalt",
-                   increase: { client.command("audio/volumeUp") }, decrease: { client.command("audio/volumeDown") }).frame(width: 58)
+                   increase: { client.command("audio/volumeUp") }, decrease: { client.command("audio/volumeDown") },
+                   symbol: client.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", height: panel).frame(width: 62)
+                .disabled(!connected)
         }.fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// A playback key on the media strip.
+struct MediaKey: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @AppStorage("haptics") private var haptics = true
+    @Environment(\.isEnabled) private var isEnabled
+    var body: some View {
+        Button {
+            if haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            action()
+        } label: {
+            Image(systemName: symbol).font(.title3.weight(.medium)).foregroundStyle(.white.opacity(0.9))
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityLabel(title)
     }
 }
 
@@ -371,7 +434,7 @@ struct DirectionPad: View {
     /// Where keys go; the TV remote by default.
     var send: ((RemoteKey) -> Void)? = nil
     private func press(_ key: RemoteKey) { if let send { send(key) } else { client.key(key) } }
-    private var centerSize: CGFloat { diameter * 0.36 }
+    private var centerSize: CGFloat { diameter * 0.40 }
     private var edge: CGFloat { (diameter - centerSize) / 2 }
     var body: some View {
         VStack(spacing: 0) {
@@ -380,12 +443,15 @@ struct DirectionPad: View {
                 direction("Sol", symbol: "chevron.left", key: .left).frame(width: edge, height: centerSize)
                 Button { press(.enter) } label: {
                     Text("OK").font(.title2.weight(.bold)).foregroundStyle(.white)
-                        .frame(width: centerSize, height: centerSize)
+                        .frame(width: centerSize - 12, height: centerSize - 12)
                         .background {
-                            Circle().fill(LinearGradient(colors: [Color(white: 0.24), Color(white: 0.11)], startPoint: .top, endPoint: .bottom))
-                                .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                                .shadow(color: .black.opacity(0.55), radius: 10, y: 6)
+                            Circle().fill(LinearGradient(colors: [Color(red: 0.13, green: 0.20, blue: 0.20), Color(red: 0.06, green: 0.09, blue: 0.10)],
+                                                         startPoint: .top, endPoint: .bottom))
+                                .overlay(Circle().strokeBorder(Theme.accent.opacity(0.85), lineWidth: 2))
+                                .shadow(color: Theme.accent.opacity(0.35), radius: 10)
                         }
+                        .frame(width: centerSize, height: centerSize)
+                        .contentShape(Circle())
                 }.buttonStyle(PressStyle()).accessibilityLabel("Tamam")
                 direction("Sağ", symbol: "chevron.right", key: .right).frame(width: edge, height: centerSize)
             }
@@ -393,11 +459,25 @@ struct DirectionPad: View {
         }
         .frame(width: diameter, height: diameter)
         .background {
-            Circle()
-                .fill(RadialGradient(colors: [Color(white: 0.30), Color(white: 0.13), Color(white: 0.08)],
-                                     center: UnitPoint(x: 0.4, y: 0.25), startRadius: 0, endRadius: diameter * 0.75))
-                .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                .shadow(color: .black.opacity(0.6), radius: 22, y: 12)
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [Color(white: 0.27), Color(white: 0.15), Color(white: 0.10)],
+                                         center: UnitPoint(x: 0.4, y: 0.2), startRadius: 0, endRadius: diameter * 0.7))
+                    .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
+                // Four keys: dark seams on the diagonals.
+                Path { path in
+                    let c = diameter / 2, inner = centerSize / 2, outer = diameter / 2
+                    for angle in stride(from: 45.0, to: 360, by: 90) {
+                        let r = angle * .pi / 180
+                        path.move(to: CGPoint(x: c + cos(r) * inner, y: c + sin(r) * inner))
+                        path.addLine(to: CGPoint(x: c + cos(r) * outer, y: c + sin(r) * outer))
+                    }
+                }
+                .stroke(.black.opacity(0.55), lineWidth: 3)
+                // The groove around OK.
+                Circle().fill(Color(white: 0.06)).frame(width: centerSize + 2, height: centerSize + 2)
+            }
         }
     }
     private func direction(_ title: String, symbol: String, key: RemoteKey) -> some View {
@@ -420,12 +500,12 @@ struct PowerKey: View {
             action()
         } label: {
             Image(systemName: "power").font(.title2.weight(.semibold))
-                .foregroundStyle(on ? Theme.on : .white.opacity(0.85))
+                .foregroundStyle(on ? Theme.onAccent : .white.opacity(0.85))
                 .frame(width: 56, height: 56)
                 .background {
-                    Circle().fill(on ? Theme.on.opacity(0.14) : .white.opacity(0.07))
-                        .overlay(Circle().strokeBorder(on ? Theme.on.opacity(0.75) : .white.opacity(0.18), lineWidth: 1.5))
-                        .shadow(color: on ? Theme.on.opacity(0.45) : .clear, radius: 12)
+                    Circle().fill(on ? AnyShapeStyle(Theme.on.gradient) : AnyShapeStyle(Color.white.opacity(0.07)))
+                        .overlay(Circle().strokeBorder(on ? .white.opacity(0.35) : .white.opacity(0.18), lineWidth: 1.5))
+                        .shadow(color: on ? Theme.on.opacity(0.55) : .clear, radius: 14)
                 }
                 .overlay { if busy { ProgressView().tint(.white) } }
         }
