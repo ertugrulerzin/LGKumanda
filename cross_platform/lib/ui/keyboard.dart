@@ -304,9 +304,19 @@ class _BoxPad extends StatelessWidget {
 }
 
 class TouchPad extends StatefulWidget {
-  const TouchPad({super.key, required this.client, this.forceMouse = false});
+  const TouchPad({
+    super.key,
+    required this.client,
+    this.forceMouse = false,
+    this.height = 220,
+    this.showModes = true,
+  });
   final TVClient client;
   final bool forceMouse;
+  final double height;
+
+  /// The pointer / no-pointer switch above the pad.
+  final bool showModes;
   @override
   State<TouchPad> createState() => _TouchPadState();
 }
@@ -355,7 +365,7 @@ class _TouchPadState extends State<TouchPad> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      if (!widget.forceMouse && !widget.client.isHDMI) ...[
+      if (widget.showModes && !widget.forceMouse && !widget.client.isHDMI) ...[
         SegmentedButton<bool>(
           segments: const [
             ButtonSegment(
@@ -413,11 +423,11 @@ class _TouchPadState extends State<TouchPad> {
               remainder = Offset.zero;
             },
             child: Container(
-              height: 220,
+              height: widget.height,
               width: double.infinity,
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: Colors.white.withValues(alpha: 0.06),
                 border: Border.all(
                   color: Theme.of(context).colorScheme.outlineVariant,
                 ),

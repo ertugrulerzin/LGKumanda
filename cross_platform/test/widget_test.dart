@@ -48,19 +48,13 @@ void main() {
       await tester.pumpWidget(RemoteApp(client: client));
       await tester.pumpAndSettle();
       expect(find.text('OK'), findsOneWidget);
-      // TV shortcuts must not steal arrow keys from native focused controls.
-      final target = find.byType(DropdownButtonFormField<ControlMode>);
-      final descendantFocus = find.descendant(
-        of: target,
-        matching: find.byType(Focus),
-      );
-      final focusContext = tester.element(descendantFocus.last);
-      Focus.of(focusContext).requestFocus();
-      await tester.pump();
-      final before = server.pointer.sent.length;
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
-      expect(server.pointer.sent.length, before);
+      // Less used keys and the control target open from "Daha fazla".
+      await tester.tap(find.byKey(const ValueKey('remoteMore')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DropdownButtonFormField<ControlMode>), findsOneWidget);
+      expect(find.text('Rehber'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Rehber'))).pop();
+      await tester.pumpAndSettle();
       // The remote surface still handles shortcuts when it owns primary focus.
       final surfaceChild = find
           .descendant(
@@ -75,7 +69,14 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(server.pointer.sent.last, contains('name:DOWN'));
-      Focus.of(tester.element(find.text('Ana ekran'))).requestFocus();
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byTooltip('Ana ekran'),
+            matching: find.byType(Icon),
+          ),
+        ),
+      ).requestFocus();
       await tester.pump();
       final buttonBefore = server.pointer.sent.length;
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

@@ -8,6 +8,7 @@ import 'core/android_tv/box_client.dart';
 import 'core/storage.dart';
 import 'core/tv_client.dart';
 import 'core/tv_screen.dart';
+import 'ui/remote_style.dart';
 import 'ui/shell.dart';
 
 Future<void> main() async {
@@ -39,30 +40,8 @@ class RemoteApp extends StatelessWidget {
     locale: const Locale('tr'),
     supportedLocales: const [Locale('tr'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xff941f45),
-        brightness: Brightness.light,
-        surface: const Color(0xfff2f2f7),
-      ),
-      scaffoldBackgroundColor: const Color(0xfff2f2f7),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-      ),
-      iconButtonTheme: IconButtonThemeData(
-        style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
-      ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-        filled: true,
-        fillColor: Colors.white,
-      ),
-    ),
+    theme: Kumanda.theme(),
+    darkTheme: Kumanda.theme(),
     home: RemoteShell(client: client),
   );
 }

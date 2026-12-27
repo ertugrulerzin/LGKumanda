@@ -8,6 +8,8 @@ import 'remote.dart';
 import 'library.dart';
 import 'keyboard.dart';
 import 'ad_banner.dart';
+import '../core/media_cast.dart';
+import 'media_cast.dart';
 
 const destinations = [
   (Icons.settings_remote_outlined, Icons.settings_remote, 'Kumanda'),
@@ -76,8 +78,23 @@ class _RemoteShellState extends State<RemoteShell> with WidgetsBindingObserver {
           appBar: AppBar(
             title: Text(destinations[index].$3),
             actions: [
-              if (client.state == LinkState.connecting ||
-                  client.state == LinkState.pairing)
+              if (index == 0 &&
+                  MediaLibrary.supported &&
+                  client.selected != null)
+                IconButton(
+                  key: const ValueKey('openMediaCast'),
+                  tooltip: 'Fotoğraf ve video gönder',
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => MediaCastPage(client: client),
+                    ),
+                  ),
+                  icon: const Icon(Icons.cast),
+                ),
+              if (index != 0 &&
+                  (client.state == LinkState.connecting ||
+                      client.state == LinkState.pairing))
                 const Padding(
                   padding: EdgeInsets.all(16),
                   child: SizedBox.square(
@@ -85,13 +102,14 @@ class _RemoteShellState extends State<RemoteShell> with WidgetsBindingObserver {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-              if (client.state != LinkState.disconnected)
+              if (index != 0 && client.state != LinkState.disconnected)
                 IconButton(
                   tooltip: 'Bağlantıyı kes',
                   onPressed: client.disconnect,
                   icon: const Icon(Icons.link_off),
                 ),
-              if (client.selected != null &&
+              if (index != 0 &&
+                  client.selected != null &&
                   client.state == LinkState.disconnected)
                 TextButton.icon(
                   onPressed: () => client.connect(client.selected!),
@@ -136,30 +154,32 @@ class _RemoteShellState extends State<RemoteShell> with WidgetsBindingObserver {
                 Expanded(
                   child: Column(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              client.connected ? Icons.wifi : Icons.wifi_off,
-                              size: 18,
-                              color: client.connected
-                                  ? Theme.of(context).colorScheme.primary
-                                  : null,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                '${client.selected?.name ?? 'TV seçilmedi'} · ${client.connectionLabel}',
-                                style: Theme.of(context).textTheme.bodyMedium,
+                      // The remote's own TV card shows the name and state.
+                      if (index != 0 || client.selected == null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                client.connected ? Icons.wifi : Icons.wifi_off,
+                                size: 18,
+                                color: client.connected
+                                    ? Theme.of(context).colorScheme.primary
+                                    : null,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${client.selected?.name ?? 'TV seçilmedi'} · ${client.connectionLabel}',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
                       if (client.error != null || client.notice != null)
                         MaterialBanner(
                           content: Text(client.error ?? client.notice!),
