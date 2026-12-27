@@ -144,3 +144,9 @@ uget.exe; kod C: sers ser\src\kumanda). Uygulama açılıyor, Dart tarafı hatas
 - 26 Aralık: Seda'daki beyaz pencere uygulama hatası değil: kullanıcı dizüstünün kendi ekranında Kumanda'yı düzgün gördü; RouteDesk, GDI CopyFromScreen, PrintWindow(2) ve _flutter.screenshot (Impeller GLES) Flutter'ın GPU yüzeyini yakalayamıyor. VM servisiyle debugDumpApp arayüzün kurulduğunu gösterdi. Seda güç ayarı: ekran/uyku zaman aşımı 0, kapak eylemi 'hiçbir şey'.
 - 26 Aralık: iOS 1.3 (43) yeni görünüm (kullanıcının gönderdiği koyu tema kumanda örneğinden esinlenme, birebir değil): uygulama koyu, kumanda sayfasında lacivert ışıma (RemoteBackdrop), cam tuşlar (Glass), başlıkta TV adı + durum + Daha fazla + yeşil halkalı güç (PowerKey), kısayollar üçlü kutular (TV'nin kendi simgeleri: TVItem.icon, launch point largeIcon/icon, yalnız TV'nin adresinden), Tuşlar/Dokunmatik seçici + kalem + sessiz, CH solda SES sağda, simgeli tuş satırları. Yıldız düğmesi kaldırıldı (kalem). NavigationTests gerçek TV ister, simülatörde geçmez.
 - 26 Aralık: iOS 1.3 (44): kısayol kutuları uygulamanın rengiyle (TVShortcut.knownTint: Netflix, YouTube, Spotify, Prime, Disney, tarayıcı, Exxen, BluTV, tabii, TOD, Gain…; bilinmeyende TV simgesinin ortalama rengi, TileTints). Ayarlar tuşu (kullanıcı: 'açılmıyor'): QMENU yerine system.launcher/launch com.palm.app.settings, olmazsa QMENU; işaretçi gerekmez.
+
+## 2026-12-27 sabah: kapalı TV'ye bağlanma 30+ sn
+- iPhone logu: açılışta bağlantı 3 sn'de düştü, ardından alt ağ taraması 36 sn sürdü; "TV kapalı görünüyor" ancak sonra çıktı. Güç tuşundan bağlantıya 18 sn (TV'nin açılışı).
+- Düzeltme (iOS + Flutter): 4 sn içinde bulunamayan TV "kapalı görünüyor" olarak gösterilir, güç izlemesi başlar; tarama arka planda sürer, taşınmış TV bulunursa ona bağlanır.
+- 1.3 (40) App Store'da yayında (READY_FOR_SALE). iOS 1.3.1 (45) TestFlight'a yüklendi.
+- Pro'daki Mac uygulaması eski: 1.0.0 (33), 6 Aralık. Log tutmuyor.
