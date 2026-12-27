@@ -150,3 +150,8 @@ uget.exe; kod C: sers ser\src\kumanda). Uygulama açılıyor, Dart tarafı hatas
 - Düzeltme (iOS + Flutter): 4 sn içinde bulunamayan TV "kapalı görünüyor" olarak gösterilir, güç izlemesi başlar; tarama arka planda sürer, taşınmış TV bulunursa ona bağlanır.
 - 1.3 (40) App Store'da yayında (READY_FOR_SALE). iOS 1.3.1 (45) TestFlight'a yüklendi.
 - Pro'daki Mac uygulaması eski: 1.0.0 (33), 6 Aralık. Log tutmuyor.
+
+## 2026-12-27 akşam: turkuaz görünüm her yerde, 1.3.1
+- iOS 1.3.1 (46): kullanıcının gönderdiği tasarıma göre turkuaz koyu kumanda (TV kartı, kare kısayollar + kesikli "+", yön tuşları paneli içinde Tuşlar/Dokunmatik, tek şeritte medya + sessiz; giriş çipleri kaldı, mikrofon yok). App Store'a gönderildi: sürüm 1a75bd15-66e7-4c6a-ae17-eeb09eb44747, inceleme b7c1b602-fa4d-4e8e-839b-39520c102805 (WAITING_FOR_REVIEW, AFTER_APPROVAL).
+- Flutter 1.3.1+43: aynı görünüm (lib/ui/remote_style.dart, remote.dart); az kullanılan tuşlar, kontrol hedefi, web sayfası ve kutu kumandası "…" sayfasında; fotoğraf/video üst çubukta. Görsel kontrol: KUMANDA_SHOT=1 flutter test --update-goldens test/shots/remote_shot_test.dart (png commit edilmez).
+- Android APK faturabota gitti; Mac Pro'ya kuruldu (1.3.1); Windows Seda'da derlendi ve açıldı, zip: C:\Users\User\Kumanda-Windows-1.3.1.zip.
