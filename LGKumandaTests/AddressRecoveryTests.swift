@@ -270,6 +270,41 @@ final class AddressRecoveryTests: XCTestCase {
         }
         XCTAssertTrue(followed, "Turned on, the TV is connected without another tap")
     }
+    /// Morning, TV switched off: the subnet scan takes half a minute. The "looks off" note and
+    /// the power key must not wait for it, and a TV the scan finds later is still followed.
+    @MainActor func testSlowScanDoesNotDelayTheOffNotice() async throws {
+        let suite = "LGAddressRecoveryTests.\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        var saved = television(name: "Salon", host: "192.168.1.250")
+        saved.mac = "20:30:40:50:60:70"
+        var moved = saved; moved.host = "192.168.1.251"
+        defer { KeychainStore.delete("cert.\(saved.id)") }
+        XCTAssertTrue(KeychainStore.save(pin, account: "cert.\(saved.id)"))
+        preferences.set(try JSONEncoder().encode([saved]), forKey: "televisions")
+        let finish = Flag()
+        let client = TVClient(preferences: preferences, identityReader: { _, _ in nil },
+            addressFinder: { _, _ in
+                while !(await finish.value) { try? await Task.sleep(for: .milliseconds(50)) }
+                return .found(moved)
+            },
+            announcedAddressFinder: { _, _ in .notFound })
+        defer { client.disconnect() }
+        let start = ContinuousClock.now
+        client.connect(to: saved)
+        for _ in 0..<100 where !(client.notice ?? "").contains("kapalı görünüyor") { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(client.notice?.contains("kapalı görünüyor"), true)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(8))
+        XCTAssertEqual(client.state, .disconnected)
+        XCTAssertNil(client.error)
+        await finish.set()
+        var followed = false
+        for _ in 0..<50 {
+            if client.selected?.host == moved.host { followed = true; break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(followed, "The background scan still finds a moved TV")
+    }
     /// Pressing the power key while the launch-time address search still runs: the search
     /// ending empty-handed must not cancel the wake.
     @MainActor func testWakeSurvivesTheAddressSearchItInterrupted() async throws {

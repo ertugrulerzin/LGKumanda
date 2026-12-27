@@ -23,7 +23,13 @@ class TVClient extends ChangeNotifier {
     this.findAnnouncedAddress = quickFindMovedTV,
     this.portOpen = probePort,
     this.sendWake = sendWakePackets,
+    this.offHintDelay = const Duration(seconds: 4),
   });
+
+  /// How long the address search may run before the TV is reported as off.
+  /// A TV that is on answers the network query within a few seconds; the
+  /// subnet scan after it can take half a minute and goes on in the background.
+  final Duration offHintDelay;
 
   /// Whether the TV answers on its webOS port (a quick TCP check).
   final Future<bool> Function(String host, int port) portOpen;
@@ -575,10 +581,22 @@ class TVClient extends ChangeNotifier {
     state = LinkState.connecting;
     notice = 'TV’nin güncel ağ adresi aranıyor…';
     _emit();
+    var hinted = false;
+    final hint = Timer(offHintDelay, () {
+      if (token != _generation ||
+          _watchingPower ||
+          state != LinkState.connecting) {
+        return;
+      }
+      hinted = true;
+      state = LinkState.disconnected;
+      _showLooksOff(tv);
+    });
     try {
       final pin = await storage.readSecret('cert.${tv.storageID}');
       if (token != _generation) return;
       final found = pin == null ? null : await findAddress(tv, pin);
+      hint.cancel();
       if (token != _generation) return;
       if (found != null) {
         await connect(
@@ -589,28 +607,35 @@ class TVClient extends ChangeNotifier {
         );
         return;
       }
+      // Already reported as off and watched.
+      if (hinted) return;
       // Checked now, not when the search began: the user may have pressed
       // the power key while it ran, and that wake must keep going.
       if (_watchingPower) {
         disconnect(preserveWake: true);
         return;
       }
-      // Not on the network is what a switched-off TV looks like. Offer the
-      // power key and connect by itself when the TV is turned on.
       disconnect();
-      error = null;
-      notice = tv.mac.isEmpty
-          ? 'TV ağda bulunamadı; kapalı olabilir. TV’yi açınca kendiliğinden bağlanır.'
-          : 'TV kapalı görünüyor. Açmak için güç tuşuna bas; TV’yi kendi kumandasıyla açarsan da kendiliğinden bağlanır.';
-      _startPowerWatch(woke: false);
-      _emit();
+      _showLooksOff(tv);
     } catch (e) {
-      if (token != _generation) return;
+      hint.cancel();
+      if (token != _generation || hinted) return;
       disconnect();
       notice = null;
       error = '$e';
       _emit();
     }
+  }
+
+  /// Not on the network is what a switched-off TV looks like. Offer the
+  /// power key and connect by itself when the TV is turned on.
+  void _showLooksOff(Television tv) {
+    error = null;
+    notice = tv.mac.isEmpty
+        ? 'TV ağda bulunamadı; kapalı olabilir. TV’yi açınca kendiliğinden bağlanır.'
+        : 'TV kapalı görünüyor. Açmak için güç tuşuna bas; TV’yi kendi kumandasıyla açarsan da kendiliğinden bağlanır.';
+    _startPowerWatch(woke: false);
+    _emit();
   }
 
   Future<void> _captureUUID(int generation) async {

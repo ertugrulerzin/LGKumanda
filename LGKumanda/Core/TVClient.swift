@@ -82,6 +82,8 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
     private var generation = UUID()
     private var certificate: String?
     private var addressRecoveryTask: Task<Void, Never>?
+    /// Says "TV looks off" while the slow subnet scan still runs.
+    private var offHint: Task<Void, Never>?
     private var addressRecoveryAllowed = true
     private var persistAddressOnRegistration = false
     private var motionTask: Task<Void, Never>?
@@ -161,6 +163,7 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
         if previewMode { return }
         #endif
         addressRecoveryTask?.cancel(); addressRecoveryTask = nil
+        offHint?.cancel(); offHint = nil
         persistAddressOnRegistration = false
         webVideoSession = nil
         stopPointerMotion()
@@ -261,6 +264,11 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
             guard let self, self.generation == recoveryToken, !Task.isCancelled,
                   self.selected?.id == tv.id else { return }
             self.addressRecoveryTask = nil
+            self.offHint?.cancel(); self.offHint = nil
+            // Already told the TV looks off and watching it: only a moved TV still matters.
+            let hinted = self.state == .disconnected
+            if hinted, case .notFound = result { return }
+            if hinted, case .cancelled = result { return }
             switch result {
             case .found(let updated):
                 // Keep the UUID, saved key, pin and shortcuts. Commit the new
@@ -277,16 +285,32 @@ private final class TVTrustDelegate: NSObject, URLSessionDelegate, @unchecked Se
                 // Checked now, not when the search began: the power key may have been
                 // pressed while it ran, and that wake must keep going.
                 if self.waking || self.powerOnWatch != nil { self.resetConnection(); return }
-                // Not on the network is what a switched-off TV looks like: offer the power
-                // key and connect by itself when the TV is turned on.
                 self.resetConnection()
-                self.error = nil
-                self.notice = tv.mac.isEmpty
-                    ? "TV ağda bulunamadı; kapalı olabilir. TV'yi açınca kendiliğinden bağlanır."
-                    : "TV kapalı görünüyor. Açmak için güç tuşuna bas; TV'yi kendi kumandasıyla açarsan da kendiliğinden bağlanır."
-                self.watchForPowerOn(tv, requireClosedFirst: false, timeout: nil)
+                self.showLooksOff(tv)
             }
         }
+        // A TV that is on answers the network query (SSDP) within a few seconds; the subnet
+        // scan after it can take half a minute. Do not keep the user waiting for it: say the
+        // TV looks off and offer the power key, while the scan goes on in the background.
+        offHint = Task { [weak self] in
+            do { try await Task.sleep(for: Self.offHintDelay) } catch { return }
+            guard let self, self.generation == recoveryToken, self.state == .connecting,
+                  self.addressRecoveryTask != nil, !self.waking, self.powerOnWatch == nil else { return }
+            self.offHint = nil
+            AppLog.log("tv", "not answering; scan continues in background")
+            self.state = .disconnected
+            self.showLooksOff(tv)
+        }
+    }
+    nonisolated static let offHintDelay: Duration = .seconds(4)
+    /// Not on the network is what a switched-off TV looks like: offer the power
+    /// key and connect by itself when the TV is turned on.
+    private func showLooksOff(_ tv: Television) {
+        error = nil
+        notice = tv.mac.isEmpty
+            ? "TV ağda bulunamadı; kapalı olabilir. TV'yi açınca kendiliğinden bağlanır."
+            : "TV kapalı görünüyor. Açmak için güç tuşuna bas; TV'yi kendi kumandasıyla açarsan da kendiliğinden bağlanır."
+        watchForPowerOn(tv, requireClosedFirst: false, timeout: nil)
     }
     /// Reuse the saved record when manual discovery finds its new address.
     /// Ambiguous pins never merge records or transfer pairing credentials.

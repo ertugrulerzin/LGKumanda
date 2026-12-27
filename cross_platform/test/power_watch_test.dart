@@ -102,6 +102,28 @@ void main() {
     timeout: const Timeout(Duration(seconds: 20)),
   );
 
+  test('a slow address search does not hold back the off notice', () async {
+    final search = Completer<Television?>();
+    final remote = client(find: (_, _) => search.future);
+    addTearDown(remote.dispose);
+    await remote.saveTV(tv);
+    final start = DateTime.now();
+    unawaited(remote.connect(tv));
+    await until(() => remote.notice?.contains('kapalı görünüyor') ?? false);
+    expect(remote.notice, contains('kapalı görünüyor'));
+    expect(DateTime.now().difference(start).inSeconds, lessThan(7));
+    expect(remote.state, LinkState.disconnected);
+    search.complete(null); // the scan ends later with nothing found
+    await flush();
+    expect(remote.error, isNull);
+
+    on = true; // turned on: the watch connects
+    await until(() => server.pins.isNotEmpty);
+    server.approve();
+    await until(() => remote.connected);
+    expect(remote.connected, isTrue);
+  }, timeout: const Timeout(Duration(seconds: 25)));
+
   test('the wake packet is sent again while the TV stays silent', () async {
     final remote = client();
     addTearDown(remote.dispose);
