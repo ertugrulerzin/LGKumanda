@@ -14,7 +14,31 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     tvScreen = TVScreen(messenger: flutterViewController.engine.binaryMessenger, window: self)
+    FlutterMethodChannel(name: "lgkumanda/updater", binaryMessenger: flutterViewController.engine.binaryMessenger)
+      .setMethodCallHandler { call, result in
+        guard call.method == "openHelper", let path = call.arguments as? String else {
+          return result(FlutterMethodNotImplemented)
+        }
+        Self.openHelper(URL(fileURLWithPath: path), result: result)
+      }
 
     super.awakeFromNib()
+  }
+
+  /// Answers true once the helper has ended without closing this app.
+  private static func openHelper(_ url: URL, result: @escaping FlutterResult) {
+    let options = NSWorkspace.OpenConfiguration()
+    options.activates = false
+    options.createsNewApplicationInstance = true
+    NSWorkspace.shared.openApplication(at: url, configuration: options) { app, _ in
+      DispatchQueue.main.async {
+        guard let app else { return result(false) }
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
+          guard app.isTerminated else { return }
+          timer.invalidate()
+          result(true)
+        }
+      }
+    }
   }
 }

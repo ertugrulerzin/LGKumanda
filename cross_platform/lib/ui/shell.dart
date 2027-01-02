@@ -10,6 +10,8 @@ import 'keyboard.dart';
 import 'ad_banner.dart';
 import '../core/media_cast.dart';
 import 'media_cast.dart';
+import '../core/updater.dart';
+import 'update_bar.dart';
 
 const destinations = [
   (Icons.settings_remote_outlined, Icons.settings_remote, 'Kumanda'),
@@ -45,6 +47,7 @@ class _RemoteShellState extends State<RemoteShell> with WidgetsBindingObserver {
       widget.client.disconnect();
       BoxClient.shared?.disconnect();
     }
+    if (state == AppLifecycleState.resumed) Updater.shared.check();
     if (state == AppLifecycleState.resumed &&
         widget.client.selected != null &&
         !widget.client.connected) {
@@ -154,6 +157,7 @@ class _RemoteShellState extends State<RemoteShell> with WidgetsBindingObserver {
                 Expanded(
                   child: Column(
                     children: [
+                      UpdateBar(updater: Updater.shared),
                       // The remote's own TV card shows the name and state.
                       if (index != 0 || client.selected == null)
                         Padding(

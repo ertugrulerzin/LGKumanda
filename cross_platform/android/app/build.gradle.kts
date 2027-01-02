@@ -44,6 +44,13 @@ android {
         manifestPlaceholders["admobAppId"] = admobAppId
     }
 
+    // Builds sent to the developer's own phones update themselves
+    // (-PkumandaSelfUpdate=true, with --dart-define=KUMANDA_SELF_UPDATE=true).
+    // Store builds must not hold the permission to install packages.
+    if (project.hasProperty("kumandaSelfUpdate")) {
+        sourceSets.getByName("release").manifest.srcFile("src/selfupdate/AndroidManifest.xml")
+    }
+
     signingConfigs {
         if (keyProps.isNotEmpty()) {
             create("upload") {

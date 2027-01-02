@@ -6,6 +6,8 @@ import io.flutter.plugin.common.MethodChannel
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Build
+import androidx.core.content.FileProvider
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var permissionResult: MethodChannel.Result? = null
@@ -19,6 +21,22 @@ class MainActivity : FlutterActivity() {
         tvScreen = TVScreen(this, flutterEngine.dartExecutor.binaryMessenger)
         mediaLibrary?.dispose()
         mediaLibrary = MediaLibrary(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lgkumanda/updater")
+            .setMethodCallHandler { call, result ->
+                val path = call.arguments as? String
+                if (call.method != "installPackage" || path == null) {
+                    result.notImplemented()
+                } else {
+                    // Android asks for consent and checks the package's signature.
+                    val uri = FileProvider.getUriForFile(this, "$packageName.updates", File(path))
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    )
+                    result.success(null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lgkumanda/network")
             .setMethodCallHandler { call, result ->
                 if (call.method != "requestLocalNetwork") {
